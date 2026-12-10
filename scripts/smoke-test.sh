@@ -219,7 +219,7 @@ PY
     # all images as missing (DNS/network/auth failures look identical to
     # genuinely missing images otherwise).
     probe_out=$(docker manifest inspect "ghcr.io/borski/patchright-docker:latest" 2>&1 >/dev/null) || true
-    if echo "$probe_out" | grep -qE "no such host|connection refused|i/o timeout|TLS handshake|x509|dial tcp"; then
+    if echo "$probe_out" | grep -qE "no such host|connection refused|i/o timeout|TLS handshake|x509|dial tcp|Client\.Timeout|context deadline exceeded|awaiting headers"; then
       skip "ghcr.io unreachable from this environment, skipping image check (network/DNS issue, not image issue): $(echo "$probe_out" | head -1)"
     elif echo "$probe_out" | grep -qE "unauthorized|access denied|denied: requested access"; then
       skip "ghcr.io authentication issue, skipping image check (not an image issue): $(echo "$probe_out" | head -1)"
@@ -236,7 +236,7 @@ PY
         out=$(docker manifest inspect "ghcr.io/borski/$image:latest" 2>&1 >/dev/null) || true
         if [ -n "$out" ]; then
           # Re-classify network/auth errors so we don't fail the test for them
-          if echo "$out" | grep -qE "no such host|connection refused|i/o timeout|TLS handshake|x509|dial tcp|unauthorized|access denied|denied: requested access"; then
+          if echo "$out" | grep -qE "no such host|connection refused|i/o timeout|TLS handshake|x509|dial tcp|Client\.Timeout|context deadline exceeded|awaiting headers|unauthorized|access denied|denied: requested access"; then
             echo "      transient (network/auth) for ghcr.io/borski/$image:latest, skipping"
           else
             echo "      missing manifest: ghcr.io/borski/$image:latest ($(echo "$out" | head -1))"
