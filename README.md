@@ -1,6 +1,6 @@
 # Travel Hacking Toolkit
 
-AI-powered travel hacking with points, miles, and award flights. Drop-in skills and MCP servers for [OpenCode](https://opencode.ai), [Claude Code](https://docs.anthropic.com/en/docs/claude-code), and [Codex](https://openai.com/codex/).
+AI-powered travel hacking with points, miles, and award flights. Drop-in skills and MCP servers for [OpenCode](https://opencode.ai), [Claude Code](https://docs.anthropic.com/en/docs/claude-code), [Codex](https://openai.com/codex/), [Hermes Agent](https://github.com/NousResearch/hermes-agent), and [Google Antigravity](https://antigravity.google).
 
 Ask your AI to find you a 60,000-mile business class flight to Tokyo. It'll search award availability across 27 mileage programs, compare against cash prices, check your loyalty balances, and tell you the best play.
 
@@ -32,6 +32,61 @@ codex plugin marketplace add borski/travel-hacking-toolkit
 ```
 
 Then start Codex and the plugin appears in `/plugins`. Codex pulls the marketplace catalog from the repo (`.agents/plugins/marketplace.json`) and the plugin manifest from `plugins/travel-hacking-toolkit/.codex-plugin/plugin.json`, so the install is one command.
+
+#### Hermes Agent
+
+The repo root is also an [Agent Plugins v1](https://agent-plugins.org) package (`plugin.json` + `mcp.json` + `skills/`), which [Hermes Agent](https://github.com/NousResearch/hermes-agent) installs directly:
+
+```bash
+hermes plugins install borski/travel-hacking-toolkit
+hermes plugins enable travel-hacker
+```
+
+That gives you the skills and the 6 free MCP servers. Portable plugins install disabled, so the `enable` step is required. Put API keys in your shell environment or in `~/.hermes/.env`.
+
+**Clone path.** Hermes loads repo-local skills from `.agents/skills` (already a symlink to `skills/`) once you trust the checkout:
+
+```bash
+git clone https://github.com/borski/travel-hacking-toolkit.git
+cd travel-hacking-toolkit
+hermes skills trust
+hermes
+```
+
+Run `hermes` from inside the clone. Trust covers skills only. For the MCP servers, copy the entries from `mcp.json` into `mcp_servers` in `~/.hermes/config.yaml`.
+
+**LiteAPI (optional).** It needs a key, so it isn't in `mcp.json` (Hermes doesn't expand `${VAR}` in a portable package's headers). Add it to `~/.hermes/config.yaml`, where `${VAR}` is expanded from your environment and `~/.hermes/.env`:
+
+```yaml
+mcp_servers:
+  liteapi:
+    url: "https://mcp.liteapi.travel/api/mcp"
+    headers:
+      Authorization: "Bearer ${LITEAPI_API_KEY}"
+```
+
+#### Antigravity
+
+Works in the Antigravity App, CLI (`agy`), and IDE. In your terminal:
+
+```bash
+agy plugin install https://github.com/borski/travel-hacking-toolkit
+agy plugin list    # should show travel-hacker, enabled
+```
+
+The plugin then shows up in the App under **Customizations > Installed** and in the CLI's `/plugin` panel.
+
+You get the 54 skills (as `travel-hacker:<skill>`), the `travel-hacker` agent (`agy --agent travel-hacker`), the toolkit rules as an always-on plugin rule, and the 7 MCP servers (named `travel-hacker_<server>`). The plugin reads `.antigravity-plugin/plugin.json`, `mcp_config.json`, and `rules/AGENTS.md` from the repo root. The install is a copy, so rerun the install command to pick up updates.
+
+Skills read API keys from your shell environment, the same as Claude Code. See [Configure API keys](#configure-api-keys). LiteAPI is the exception, because Antigravity MCP configs don't expand environment variables. Its server ships disabled. To use it, add your own entry with the key (this writes it in plain text to `~/.gemini/config/mcp_config.json`):
+
+```bash
+agy mcp add --type http -H "Authorization: Bearer $LITEAPI_API_KEY" liteapi-key https://mcp.liteapi.travel/api/mcp
+```
+
+To sign in to Seats.aero Pro, open `/plugin` in `agy`, expand travel-hacker under Installed, and choose Sign in.
+
+Prefer working from a clone? Antigravity also loads the toolkit straight from the repo with no install. See the [clone path](#clone-path-for-opencode-antigravity-or-contributors).
 
 #### Cowork (Claude Desktop's agent panel)
 
@@ -104,9 +159,9 @@ The `--no-masking` flag is required because `op run`'s default output masking in
 
 > The toolkit reads keys from the shell environment because plugin `userConfig` doesn't propagate to skills that shell out to scripts (verified empirically; related upstream issues [anthropics/claude-code#11927](https://github.com/anthropics/claude-code/issues/11927), [#39125](https://github.com/anthropics/claude-code/issues/39125)).
 
-### Clone path (for OpenCode users or contributors)
+### Clone path (for OpenCode, Antigravity, or contributors)
 
-OpenCode doesn't have a plugin format, so OpenCode users clone the repo. Contributors who want to hack on the toolkit also clone.
+OpenCode doesn't have a plugin format, so OpenCode users clone the repo. Antigravity users can clone instead of installing the plugin. Contributors who want to hack on the toolkit also clone.
 
 ```bash
 git clone https://github.com/borski/travel-hacking-toolkit.git
@@ -119,7 +174,7 @@ cd travel-hacking-toolkit
 .\scripts\setup.cmd
 ```
 
-The setup script picks your tool (OpenCode, Claude Code, Codex, or all three), creates your API key config file, installs dependencies, and optionally installs skills system-wide for OpenCode and Claude Code.
+The setup script picks your tool (OpenCode, Claude Code, Codex, Antigravity, or all four), creates your API key config file, installs dependencies, and optionally installs skills system-wide for OpenCode and Claude Code (or the plugin for Antigravity).
 
 On Windows the `.cmd` wrapper launches `scripts\setup.ps1` with an ExecutionPolicy bypass so nothing needs to be unblocked first.
 
@@ -134,9 +189,16 @@ claude --plugin-dir .
 
 # Codex
 source .env && codex
+
+# Antigravity CLI (or open the folder in the Antigravity App or IDE)
+agy
 ```
 
 `claude --plugin-dir .` loads the plugin (skills, MCP servers, and the `travel-hacker` subagent) directly from your clone. Changes you make to the toolkit are picked up immediately. Useful when you're contributing.
+
+Antigravity needs no install from a clone. It reads `AGENTS.md` as a workspace rule, skills from `.agents/skills`, and MCP servers from `.agents/mcp_config.json`. If you also install the plugin (setup offers it, so the toolkit works in other folders), the rules load twice inside the clone. Run `agy plugin disable travel-hacker` while you work here if that bothers you. API keys come from your shell environment, and LiteAPI works the same way as in the [plugin install](#antigravity).
+
+To check the plugin the way Antigravity loads it, run `agy plugin validate .` from the repo root. It should report 0 errors. Four warnings are expected, because `.mcp.json`, `mcp.json`, the root `plugin.json`, and the root `AGENTS.md` belong to other tools.
 
 ## What's Included
 
@@ -194,7 +256,7 @@ Start here: the **orchestration skills** call everything else automatically.
 | Skill | What It Does | API Key |
 |-------|-------------|---------|
 | **amex-travel** | Amex MR portal for flights, hotels, IAP discounts, FHR/THC benefits. Requires Platinum. Docker: `ghcr.io/borski/amex-travel`. | None (requires Patchright) |
-| **bilt** | Bilt Rewards travel portal for hotels and flights. 1.25 cpp on Bilt Points. Home Away From Home properties give $300+ in benefits to Gold/Platinum members. | None (public API) |
+| **bilt** | Bilt Rewards travel portal. Flight search works unauthenticated and returns Southwest. 1.25 cpp on Bilt Points. Hotel endpoints went behind auth in Nov 2026. | None for flights. Hotels require an authenticated session (not supported). |
 | **chase-travel** | Chase UR portal for flights, hotels, Points Boost, Edit benefits. Requires Sapphire. Docker: `ghcr.io/borski/chase-travel`. | None (requires Patchright) |
 <!-- END: readme:portals -->
 
@@ -205,6 +267,7 @@ Start here: the **orchestration skills** call everything else automatically.
 |-------|-------------|---------|
 | **premium-hotels** | Search 4,659 Amex FHR/THC + Chase Edit hotels by city. Stacking opportunities. | None (local data) |
 | **rapidapi** | Booking.com hotel prices. | RapidAPI |
+| **rooms-aero** | Hotel award search across 7 loyalty programs via rooms.aero. Uses the same seats.aero key. | Seats.aero Pro or Partner |
 | **serpapi** | Google Hotels search and destination discovery. | SerpAPI |
 | **sutochno** | Sutochno.ru Russian apartment search via Patchright. Ruble / Mir payment for Georgia / CIS stays. Docker: `ghcr.io/borski/sutochno`. | None |
 | **ticketsatwork** | TicketsAtWork (EBG) corporate-perks portal. Hotels, theme park tickets, attractions, live events. Often beats portals by 10-30%. Docker: `ghcr.io/borski/ticketsatwork`. | None (requires TaW account + Patchright) |
@@ -220,6 +283,9 @@ Also use **tripadvisor** (under Destinations) for hotel ratings, rankings, subra
 |-------|-------------|---------|
 | **american-airlines** | AAdvantage balance and elite status. AwardWallet does not support AA. Docker: `ghcr.io/borski/aa-miles-check`. | None (requires Patchright) |
 | **awardwallet** | All loyalty balances, elite status, history. | AwardWallet Business |
+| **best-card-for-spend** | Wallet-based card ranking for cash spend. Value first (cents back per dollar), parent-category fallback, merchant classification, cap cutoffs, portal rates, and the stacking checklist. | None (local data) |
+| **card-strategy** | Card acquisition thinking partner. Redemption-first sequence, issuer rules from data/issuer-rules.json, Year 1 vs Year 2 ROI, honest credit valuation, keep/downgrade/cancel with the last-card forfeiture check. | None (local data) |
+| **status-matcher** | Live crowdsourced status match reports from statusmatcher.com. Finds programs that recently matched the status you hold. | None (public site) |
 | **transfer-partners** | Cheapest transfer path from credit card points to mileage programs. | None (local data) |
 | **wheretocredit** | Mileage earning rates by airline and booking class across 50+ programs. | None (free) |
 <!-- END: readme:loyalty -->
@@ -232,7 +298,7 @@ Also use **tripadvisor** (under Destinations) for hotel ratings, rankings, subra
 | **atlas-obscura** | Hidden gems and unusual attractions near any destination. | None (free) |
 | **deutsche-bahn** | Deutsche Bahn (DB) train search across Germany and into AT/CH/NL/FR/BE via the open-source db-vendo-client. Stations, journeys, departure boards. No API key. Pairs with scandinavia-transit for Europe-wide rail coverage. | None |
 | **scandinavia-transit** | Trains, buses, ferries in Norway, Sweden, and Denmark. Includes Danish fare/zone pricing. | Entur + Trafiklab + Rejseplanen |
-| **tripadvisor** | Hotel ratings, restaurant search, attraction reviews, nearby search. 5K calls/month. | TripAdvisor |
+| **tripadvisor** | Hotel ratings, restaurant search, attraction reviews, nearby search via Terra API. | TripAdvisor |
 <!-- END: readme:destinations -->
 
 #### Reference and Operations (auto-loaded on demand)
@@ -243,12 +309,14 @@ These skills carry the deep institutional knowledge that used to live in CLAUDE.
 | Skill | What It Covers |
 |-------|---------------|
 | **alliances** | Star Alliance, oneworld, SkyTeam membership and recent shifts (SAS to SkyTeam, ITA to Star, Hawaiian/Fiji to oneworld). Key cross-alliance booking relationships. |
+| **avios** | Avios family rules. Move Avios, cheapest routes in from US currencies, Iberia off-peak, Qatar as a Seats.aero hint, Finnair fixed chart, cancellation fees. |
 | **award-holds** | Per-program rules for placing award flight tickets on hold. Covers 9 programs with holds (AA 24h online, LH 5 days, FB 3 days, CX 2 days, Turkish 2 days, Virgin Atlantic 1-2 days, ANA 2 days, Emirates 1 day, EVA online), Singapore as agent-discretionary, and the negative space (UA/AS/DL/Aeroplan/BA/Qatar/Korean/Etihad - many programs still do not allow holds). |
 | **award-sweet-spots** | Catalog of legendary, excellent, and good award redemptions with current rates and devaluation history. |
 | **booking-guidance** | The booking flow, hold-before-transfer rule, phone numbers for major programs. |
 | **cabin-codes** | IATA cabin codes (F/J/W/Y) and saver fare class codes (X/I/O) for partner-bookable inventory. |
 | **fallback-and-resilience** | What to do when each tool fails. Tool-by-tool fallback paths. |
 | **flight-search-strategy** | The canonical multi-source search workflow. Source priority (Duffel > Ignav > Google Flights > others), market selection for international routes, source accuracy hierarchy, common failure modes. |
+| **flying-blue** | Flying Blue awards. Light, Standard and Flex fares, Promo Rewards timing, phone holds, child discount, Family pooling, 1 to 1 US transfer partners. |
 | **hotel-chains** | Maps brand names (Westin, Holiday Inn, etc.) to chain families and loyalty programs. |
 | **lessons-learned** | Hard-won knowledge from real searches. The mandatory Seats.aero workflow, Southwest specifics, Companion Pass math, source accuracy, small-market caveats, Duffel limitations. Load before any award flight search. |
 | **partner-awards** | Which programs ticket which airlines (alliance + bilateral). Cross-references credit card currencies to booking programs. Reachability workflow. |
@@ -269,9 +337,10 @@ These skills require an external account or API key signup. See [`.env.example`]
 | `duffel` | Duffel | [duffel.com](https://duffel.com) | Real GDS flight search. Free tier available. |
 | `ignav` | Ignav | [ignav.com](https://ignav.com) | Fast flight search REST API. 1,000 free requests, no credit card. |
 | `seats-aero` | Seats.aero | [seats.aero](https://seats.aero) | Award flight availability across 27 mileage programs. Pro tier ($99/yr) includes API access. |
+| `rooms-aero` | Rooms.aero | [rooms.aero](https://rooms.aero) | Hotel award availability across 7 loyalty programs. Uses the same seats.aero Pro key. |
 | `rapidapi` | RapidAPI | [rapidapi.com](https://rapidapi.com) | Marketplace; subscribe to Booking.com Live + Google Flights Live. |
 | `serpapi` | SerpAPI | [serpapi.com](https://serpapi.com) | Google Flights, Google Hotels, Travel Explore. |
-| `tripadvisor` | TripAdvisor | [www.tripadvisor.com/developers](https://www.tripadvisor.com/developers) | Hotel/restaurant/attraction data. 5K calls/month free. |
+| `tripadvisor` | TripAdvisor | [www.tripadvisor.com/developers](https://www.tripadvisor.com/developers) | Hotel/restaurant/attraction data via Terra API. 1K free calls, then pay-as-you-go. |
 | `awardwallet` | AwardWallet | [business.awardwallet.com](https://business.awardwallet.com) | Loyalty program balance aggregator. Business tier required. |
 | `ticketsatwork` | TicketsAtWork | [www.ticketsatwork.com](https://www.ticketsatwork.com) | Corporate-perks portal. Account requires employer affiliation. Same credentials work for Working Advantage, Plum, Beneplace (shared EBG backend). |
 | `scandinavia-transit` | Trafiklab (Sweden) | [www.trafiklab.se](https://www.trafiklab.se) | Sweden transit. Free API key. 30,000 calls/month. |
@@ -306,7 +375,8 @@ docker run --rm -e SW_USERNAME -e SW_PASSWORD ghcr.io/borski/sw-fares \
 
 # American Airlines: AAdvantage balance + elite status (not in AwardWallet)
 docker pull ghcr.io/borski/aa-miles-check:latest
-docker run --rm -e AA_USERNAME=your_number -e AA_PASSWORD=your_pass ghcr.io/borski/aa-miles-check --json
+# AA_USERNAME / AA_PASSWORD come from your shell env; never type the password inline
+docker run --rm -e AA_USERNAME -e AA_PASSWORD ghcr.io/borski/aa-miles-check --json
 
 # Chase Travel: UR portal pricing, Points Boost, Edit hotels
 docker pull ghcr.io/borski/chase-travel:latest
@@ -338,6 +408,31 @@ docker build -t ghcr.io/borski/<image-name>:local skills/<skill-name>/
 
 The `Dockerfile` in each skill directory shows exactly what's in the image. All five skill images build on `ghcr.io/borski/patchright-docker` as the base.
 
+### Pinning Docker images
+
+Every command above pulls a mutable `:latest` tag. Five of the images receive bank or loyalty logins (`CHASE_*`, `AMEX_*`, `SW_*`, `TAW_*`, `AA_*`). If one of those tags is ever replaced (a compromised registry account, a bad build), the next run hands your credentials to the new image. For credentialed images, pin to a digest you have reviewed, or build locally.
+
+**Option 1: pin to a digest.** Pull once, check what you got, then use the digest everywhere in place of the bare image name:
+
+```bash
+docker pull ghcr.io/borski/chase-travel:latest
+docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/borski/chase-travel:latest
+# -> ghcr.io/borski/chase-travel@sha256:<digest>
+
+# Keep it in your shell rc and use it in every command:
+export CHASE_TRAVEL_IMAGE='ghcr.io/borski/chase-travel@sha256:<digest>'
+docker run --rm -v ~/.chase-travel-profiles:/profiles -e CHASE_USERNAME -e CHASE_PASSWORD \
+    "$CHASE_TRAVEL_IMAGE" script /scripts/search_flights.py --help
+```
+
+Repeat for `amex-travel`, `sw-fares`, `ticketsatwork` and `aa-miles-check`. A digest never changes, so to update you pull again, review, and re-pin on purpose.
+
+**Option 2: build locally.** `docker build -t local/chase-travel skills/chase-travel/` uses the scripts in your checkout, but each `Dockerfile` still starts `FROM ghcr.io/borski/patchright-docker:latest`. Pin that line too: pull the base, run the same `docker inspect` command on it, and change the `FROM` line to `ghcr.io/borski/patchright-docker@sha256:<digest>`.
+
+Notes:
+- The skills' pre-approved commands (`allowed-tools` in `southwest` and `ticketsatwork`) match only the unpinned `ghcr.io/borski/<image>` form. Pinned or locally built commands will ask for permission each time, which is the safe default. To skip the prompt, add the exact pinned form, for example `Bash(docker run --rm -e TAW_USER -e TAW_PASS ghcr.io/borski/ticketsatwork@sha256:<digest> *)`, to that skill's `allowed-tools`.
+- `setup.sh` / `setup.ps1` and `scripts/smoke-test.sh` still reference `:latest` to pull and check the images. That is fine for pulling, but run credentialed commands against the pinned reference.
+
 ## How It Works
 
 ### Skills
@@ -347,7 +442,7 @@ Skills are markdown files that give your AI specialized travel-hacking capabilit
 - **Tool skills** (`duffel`, `seats-aero`, `southwest`, etc.) wrap APIs, browser automation, and external tools. They contain endpoint documentation, curl examples, useful jq filters, and step-by-step usage instructions.
 - **Reference skills** (`flight-search-strategy`, `points-valuations`, `alliances`, `lessons-learned`, etc.) carry the institutional knowledge that decides when and how to use the tool skills. They contain the workflow rules, lookup tables, and hard-won lessons that prevent common mistakes.
 
-OpenCode, Claude Code, and Codex can all load them. Skills use **progressive disclosure**: each one's name and short description are loaded into context at session start. The agent reads the full SKILL.md only when it decides to use a skill. This keeps the always-loaded context small and lets the toolkit grow without bloating the agent's prompt.
+OpenCode, Claude Code, Codex, and Antigravity can all load them. Skills use **progressive disclosure**: each one's name and short description are loaded into context at session start. The agent reads the full SKILL.md only when it decides to use a skill. This keeps the always-loaded context small and lets the toolkit grow without bloating the agent's prompt.
 
 The `skills/` directory is the canonical source. The setup script either:
 - Installs a Codex plugin that points at the repo's skills and MCP config
@@ -360,8 +455,27 @@ MCP (Model Context Protocol) servers give your AI real-time tools it can call di
 - `opencode.json` for OpenCode (auto-discovered from the repo root)
 - `.mcp.json` for Claude Code (auto-discovered from the repo root)
 - `plugins/travel-hacking-toolkit/.mcp.json` for Codex plugin installs
+- `mcp.json` for Hermes Agent (Agent Plugins v1, keyless servers only)
+- `mcp_config.json` for Antigravity plugin installs, and an identical `.agents/mcp_config.json` for Antigravity in a clone
 
-Skiplagged, Kiwi.com, Trivago, Ferryhopper, and Airbnb need no setup at all. LiteAPI is also a remote server but needs an API key configured in your settings.
+Skiplagged, Kiwi.com, Trivago, Ferryhopper, and Airbnb need no keys. LiteAPI is also a remote server but needs an API key configured in your settings. Antigravity MCP configs don't expand environment variables, so LiteAPI ships disabled there. See the [Antigravity install](#antigravity) to add it with your key.
+
+#### Pinning the Airbnb MCP server
+
+Airbnb is the one server that runs locally: `npx` downloads `@openbnb/mcp-server-airbnb` from npm and runs it at session start. Claude Code and OpenCode start it with your full shell environment, which after `setup-keys.sh` includes every travel and bank credential, so an unpinned `@latest` would run whatever the newest npm release is with those variables visible to it. The configs therefore pin one exact version, and the server no longer passes `--ignore-robots-txt` (it now honours Airbnb's robots.txt, so some requests may be refused).
+
+The configs pin `@openbnb/mcp-server-airbnb@0.3.0` (checked 2026-12-05). To move to a newer release:
+
+```bash
+npm view @openbnb/mcp-server-airbnb version          # newest published version
+npm view @openbnb/mcp-server-airbnb time --json      # publish dates, to pick a release that has been out a while
+# then replace 0.3.0 with that version in all six files:
+#   .mcp.json, plugins/travel-hacking-toolkit/.mcp.json, opencode.json, mcp.json,
+#   mcp_config.json, .agents/mcp_config.json
+python3 -m unittest discover -s scripts/tests        # checks all six use the same pinned version
+```
+
+To upgrade later, review the release on GitHub, change the version in all six files, and rerun the test. To keep your other credentials away from it entirely, start your agent from a shell that has not loaded them, or (macOS/Linux, Claude Code) change the Airbnb entry to `"command": "env", "args": ["-i", "PATH=${PATH}", "HOME=${HOME}", "npx", "-y", "@openbnb/mcp-server-airbnb@<version>"]`.
 
 **Why Codex needs a plugin:** OpenCode and Claude Code both auto-discover MCP servers from a repo-local config file. Codex doesn't. It only loads MCP servers from `~/.codex/config.toml` or from an installed plugin. The toolkit ships a Codex plugin (under `plugins/travel-hacking-toolkit/`) that bundles the MCP config so Codex users get the same out-of-the-box experience as the other two tools. `setup.sh` wires this up automatically when you select the Codex option.
 
@@ -445,15 +559,23 @@ travel-hacking-toolkit/
 ├── .claude-plugin/
 │   ├── plugin.json                 # Claude Code plugin manifest (this is the install root)
 │   └── marketplace.json            # Claude Code marketplace catalog
+├── .antigravity-plugin/
+│   └── plugin.json                 # Antigravity plugin manifest (repo root is the plugin root)
 ├── .agents/
 │   ├── plugins/marketplace.json    # Codex marketplace catalog
-│   └── skills -> ../skills         # Codex auto-discovery (no plugin install needed)
-├── AGENTS.md -> CLAUDE.md          # OpenCode project instructions (symlink)
+│   ├── mcp_config.json             # Antigravity workspace MCP config (copy of mcp_config.json)
+│   └── skills -> ../skills         # Codex and Antigravity auto-discovery (no plugin install needed)
+├── AGENTS.md -> CLAUDE.md          # OpenCode/Antigravity project instructions (symlink)
 ├── CLAUDE.md                       # Project instructions, agent system prompt (frontmatter at top)
 ├── agents/
 │   └── travel-hacker.md            # Plugin agent file (auto-synced from CLAUDE.md)
+├── rules/
+│   └── AGENTS.md                   # Antigravity plugin rule (auto-synced from CLAUDE.md, no frontmatter)
 ├── opencode.json                   # OpenCode MCP server config
 ├── .mcp.json                       # Claude Code MCP server config
+├── plugin.json                     # Agent Plugins v1 manifest (Hermes Agent)
+├── mcp.json                        # Agent Plugins v1 MCP config (Hermes Agent)
+├── mcp_config.json                 # Antigravity plugin MCP server config
 ├── .env.example                    # API key template (OpenCode/Codex clone path)
 ├── .claude/
 │   └── skills -> ../skills         # Symlink to skills
@@ -560,13 +682,13 @@ travel-hacking-toolkit/
 │   ├── setup.cmd                   # Windows launcher (invokes setup.ps1)
 │   ├── setup-keys.sh               # Standalone API key setup (no clone needed; curl|bash works)
 │   ├── setup-keys.ps1              # Standalone API key setup (PowerShell)
-│   ├── sync-agent.sh               # Copies CLAUDE.md to agents/travel-hacker.md (Claude plugin)
+│   ├── sync-agent.sh               # Copies CLAUDE.md to agents/travel-hacker.md and rules/AGENTS.md
 │   ├── install-hooks.sh            # Installs git hooks from scripts/hooks/ (run by setup.sh)
 │   ├── smoke-test.sh               # Static + agent integration tests
 │   ├── gen-skill-tables.sh         # Regenerates skill tables in README.md and llms.txt
 │   ├── check-data-freshness.sh     # Validates data/*.json TTLs
 │   └── hooks/
-│       └── pre-commit              # Auto-syncs agents/travel-hacker.md when CLAUDE.md is staged
+│       └── pre-commit              # Auto-syncs agents/travel-hacker.md and rules/AGENTS.md when CLAUDE.md is staged
 └── LICENSE                         # MIT
 ```
 

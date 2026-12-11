@@ -9,6 +9,7 @@ api_key: Uses individual skill keys
 **Companion reference skills.** Load these for deeper context:
 - `hotel-chains` — branded property to loyalty program mapping
 - `premium-hotels` — FHR / THC / Chase Edit credits and stacking strategy
+- `rooms-aero` — hotel award availability across Hyatt, Marriott, Hilton, IHG, Choice, Wyndham, and I Prefer
 - `points-valuations` — CPP floor/ceiling for hotel programs (Hyatt 1.4-1.7cpp, Hilton 0.4cpp floor, etc.)
 - `fallback-and-resilience` — recovery when a hotel source fails
 
@@ -37,6 +38,12 @@ Run these in parallel where possible. **Never fail silently.**
 | Chase Travel | `chase-travel` | ~45s | Edit hotels ($100 credit, breakfast, upgrade), Points Boost, standard hotels |
 | Amex Travel | `amex-travel` | ~45s | FHR ($100+ credit, breakfast, upgrade, late checkout), THC ($100 credit on 2+ nights) |
 
+### Award Availability
+
+| Source | Skill | Speed | What It Finds |
+|--------|-------|-------|---------------|
+| Rooms.aero | `rooms-aero` | ~2s | Hotel award space across Hyatt, Marriott, Hilton, IHG, Choice, Wyndham, and I Prefer. Points cost, cash comparison, cpp, room types, and direct booking links. |
+
 ### Cash Prices and Metasearch
 
 | Source | Skill/Tool | Speed | What It Finds |
@@ -50,9 +57,10 @@ Run these in parallel where possible. **Never fail silently.**
 
 | Source | Skill/Tool | Speed | What It Finds |
 |--------|------------|-------|---------------|
-| TripAdvisor | `tripadvisor` | ~2s | Ratings, rankings, subratings (location/service/cleanliness), reviews, photos, amenities, awards. 5K calls/month. |
+| Google Reviews | `serpapi` (Google Reviews section) | ~3s | Google rating, review count, location rating (free with the Google Hotels price search). Star distribution and per-topic sentiment for finalists via `property_token`. |
+| TripAdvisor | `tripadvisor` | ~2s | Ratings, rankings, subratings (location/service/cleanliness), reviews, photos, attributes, awards via Terra API (1K free calls, then pay-as-you-go). |
 
-**SerpAPI, Trivago, and LiteAPI are all default.** Always search all three. Only add RapidAPI if the user asks for Booking.com specifically. Use TripAdvisor for quality data (ratings, rankings, reviews) to complement pricing from other sources.
+**SerpAPI, Trivago, and LiteAPI are all default.** Always search all three. Only add RapidAPI if the user asks for Booking.com specifically. **Google Reviews is the default quality source.** Show Google rating + review count for every hotel in the table, then pull the property details (star distribution, topic sentiment) for the top 2-3 finalists only. Use TripAdvisor for rankings and subratings on finalists, or when the user asks for it. Its free calls are limited, so don't spend them on every hotel in the list.
 
 ### Vacation Rentals
 
@@ -75,6 +83,7 @@ Run these in parallel where possible. **Never fail silently.**
 
 ```
 PARALLEL GROUP 1 (fast — HTTP/API/MCP calls, no browser, ~3-5s):
+  - Rooms.aero: hotel award availability across 7 loyalty programs (rooms-aero)
   - SerpAPI: Google Hotels cash prices
   - Trivago: metasearch across OTAs (web search)
   - LiteAPI: negotiated hotel rates (web search)
@@ -119,6 +128,11 @@ Stacking means: book through one portal, pay with the other card separately. For
 - The points price shown is the actual MR cost. Calculate CPP from cash/points ratio.
 - FHR benefits ($100+ credit, breakfast) offset the rate significantly.
 
+**Hotel awards (Rooms.aero):**
+- `rooms-aero` returns a `cpp` field in US cents per point. Use it directly.
+- Compare against the `points-valuations` floor (Hyatt ~1.4-1.7, Hilton ~0.4, Marriott ~0.5-0.8, IHG ~0.5).
+- Factor in 5th-night-free where the program allows it (Hilton Silver+, Marriott Silver+).
+
 **Calculate benefit-adjusted price:**
 ```
 FHR adjusted = total_price - $100 credit - (breakfast_value × nights)
@@ -133,17 +147,20 @@ Edit adjusted = total_price - $100 credit - (breakfast_value × nights)
 
 #### Example: Paris, Aug 11-15 (4 nights, 2 guests)
 
-| # | Hotel | Program | Stars | Per Night | Total | Points | Benefits | Adj Total |
-|---|-------|---------|-------|-----------|-------|--------|----------|-----------|
-| 1 | SO/ Paris | EDIT+BOOST | 5★ | $639 | $2,555 | 127,756 UR | Breakfast, $100 credit, upgrade | ~$1,855 |
-| 2 | Hotel Balzac | EDIT+BOOST | 5★ | $614 | $2,455 | 122,769 UR | Breakfast, $100 credit, upgrade | ~$1,755 |
-| 3 | Le Bristol | FHR | 5★ | $1,849 | $8,284 | n/a | $100 credit, breakfast, upgrade, 4pm checkout | ~$6,884 |
-| 4 | Marriott Champs-Élysées | — | 4★ | $289 | $1,156 | — | — | $1,156 |
-| 5 | Airbnb: Marais 2BR | — | — | $195 | $780 | — | Kitchen, washing machine | $780 |
+| # | Hotel | Program | Stars | Google | Per Night | Total | Points | Benefits | Adj Total |
+|---|-------|---------|-------|--------|-----------|-------|--------|----------|-----------|
+| 1 | SO/ Paris | EDIT+BOOST | 5★ | 4.5 (1,210) | $639 | $2,555 | 127,756 UR | Breakfast, $100 credit, upgrade | ~$1,855 |
+| 2 | Hotel Balzac | EDIT+BOOST | 5★ | 4.6 (890) | $614 | $2,455 | 122,769 UR | Breakfast, $100 credit, upgrade | ~$1,755 |
+| 3 | Le Bristol | FHR | 5★ | 4.8 (2,340) | $1,849 | $8,284 | n/a | $100 credit, breakfast, upgrade, 4pm checkout | ~$6,884 |
+| 4 | Marriott Champs-Élysées | — | 4★ | 4.3 (3,105) | $289 | $1,156 | — | — | $1,156 |
+| 5 | Airbnb: Marais 2BR | — | — | 4.9 (Airbnb, 64) | $195 | $780 | — | Kitchen, washing machine | $780 |
+
+The Google column is `overall_rating (reviews)` from SerpAPI. Hotels from other sources (Chase, Amex, LiteAPI) get their Google rating by matching names against the SerpAPI results. Airbnb listings show their own Airbnb rating, labeled as such.
 
 **Sources checked:**
 - ✅ Chase Travel: 21 hotels (15 Edit, 6 standard)
 - ✅ Amex Travel: 17 hotels (13 FHR, 4 THC)
+- ✅ Rooms.aero: 12 award hotels (Hyatt 4, Marriott 5, Hilton 3)
 - ✅ SerpAPI: 25 hotels
 - ✅ Trivago: 30 hotels (cheapest OTA per hotel)
 - ✅ LiteAPI: 22 hotels (negotiated rates)
@@ -214,7 +231,7 @@ If premium databases show FHR/Edit properties in the city but the portal search 
 | `data/thc-properties.json` | THC property lookup |
 | `data/chase-edit-properties.json` | Chase Edit property lookup |
 | `data/hotel-chains.json` | Hotel chain to loyalty program mapping |
-| `data/points-valuations.json` | CPP valuations for points calculations |
+| `data/points-valuations.json` | CPP valuations for points calculations. Show its as-of date; check age with `python3 scripts/data_status.py age data/points-valuations.json` |
 
 ## Limitations
 
@@ -224,3 +241,4 @@ If premium databases show FHR/Edit properties in the city but the portal search 
 - Amex hotel points pricing is variable (not 1 cpp). Use the actual points price from the portal.
 - Chase portal pricing is dynamic Points Boost (~1.5-2.0 cpp on select bookings, not a guaranteed floor). The historical static 1.5x multiplier is gone.
 - Direct booking prices (via SerpAPI) may differ from portal prices for the same hotel.
+- Rooms.aero award searches cap stay length at 5 nights; split longer stays. No guest/room-count parameter, so verify occupancy and edit booking-link query params before booking.
