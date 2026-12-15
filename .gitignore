@@ -32,3 +32,7 @@ trips/logs/
 
 # statusmatcher.py cache (scripts/statusmatcher.py), never commit fetched pages
 .cache/
+
+# OpenCode runtime lockfile/deps (no .opencode/package.json; breaks Dependabot if committed)
+.opencode/package-lock.json
+.opencode/node_modules/
