@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "last_updated": "2026-12-15",
+    "last_updated": "2026-12-17",
     "staleness_days": 7,
     "description": "Active credit card transfer bonuses. Each bonus shows the current promotional ratio along with primary sources verifying it. Refreshed weekly via scripts/refresh-transfer-bonuses.py which scrapes Frequent Miler and cross-checks against AwardWallet. Confidence levels per Research Integrity Protocol: VERIFIED = both FM and AwardWallet agree; LIKELY = only FM; UNVERIFIED = inferred or single mention without strong source.",
     "primary_sources": [
@@ -20,22 +20,6 @@
     }
   },
   "active_bonuses": [
-    {
-      "id": "amex_membership_rewards_to_avianca_lifemiles_10pct_2026_12",
-      "from_program": "amex_membership_rewards",
-      "from_display": "Amex Membership Rewards",
-      "to_program": "avianca_lifemiles",
-      "to_display": "Avianca LifeMiles",
-      "bonus_pct": 10,
-      "ratio": 1.1,
-      "start_date": "2026-11-16",
-      "end_date_inclusive": "2026-12-16",
-      "confidence": "VERIFIED",
-      "sources": [
-        "https://frequentmiler.com/10-transfer-bonus-to-avianca-lifemiles-from-amex-membership-rewards/",
-        "https://awardwallet.com/news/credit-card-transfer-bonuses/"
-      ]
-    },
     {
       "id": "chase_ur_to_virgin_atlantic_40pct_2026_12",
       "from_program": "chase_ur",
@@ -116,6 +100,14 @@
       "to_display": "Qatar Privilege Club Avios",
       "bonus_pct": 15,
       "end_date_inclusive": "2026-12-14",
+      "note": "Recently expired (auto-moved from active list)."
+    },
+    {
+      "id": "amex_membership_rewards_to_avianca_lifemiles_10pct_2026_12",
+      "from_display": "Amex Membership Rewards",
+      "to_display": "Avianca LifeMiles",
+      "bonus_pct": 10,
+      "end_date_inclusive": "2026-12-16",
       "note": "Recently expired (auto-moved from active list)."
     }
   ],
