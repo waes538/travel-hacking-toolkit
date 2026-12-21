@@ -240,9 +240,13 @@ esac
 if [ -s "$RCFILE" ]; then
   TIMESTAMP=$(date +%Y%m%d-%H%M%S)
   BACKUP="$RCFILE.bak.$TIMESTAMP"
-  cp "$RCFILE" "$BACKUP"
+  (umask 077 && cp "$RCFILE" "$BACKUP")
+  chmod 600 "$BACKUP"
   echo "Backup: $BACKUP"
 fi
+
+# Restrict permissions before appending API keys
+chmod 600 "$RCFILE"
 
 # Append a header + the lines
 {

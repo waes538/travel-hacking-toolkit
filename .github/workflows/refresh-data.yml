@@ -17,12 +17,14 @@ on:
   workflow_dispatch: {}
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   refresh:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
 
@@ -48,10 +50,16 @@ jobs:
 
       - name: Commit if anything changed
         run: |
-          if [ -n "$(git status --porcelain -- data/)" ]; then
+          DATA_FILES=(
+            data/transfer-bonuses.json
+            data/fhr-properties.json
+            data/thc-properties.json
+            data/chase-edit-properties.json
+          )
+          if [ -n "$(git status --porcelain -- "${DATA_FILES[@]}")" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add data/
+            git add -- "${DATA_FILES[@]}"
             git commit -m "data: weekly auto-refresh (transfer bonuses + hotel properties)"
             git push
           else
