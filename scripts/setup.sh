@@ -61,7 +61,8 @@ setup_api_keys() {
 
   if [ "$USE_OPENCODE" -eq 1 ] || [ "$USE_CODEX" -eq 1 ]; then
     if [ ! -f "$REPO_DIR/.env" ]; then
-      cp "$REPO_DIR/.env.example" "$REPO_DIR/.env"
+      (umask 077 && cp "$REPO_DIR/.env.example" "$REPO_DIR/.env")
+      chmod 600 "$REPO_DIR/.env"
       echo "  Created .env (OpenCode/Codex). Edit it to add your API keys."
     else
       echo "  .env already exists. Skipping."

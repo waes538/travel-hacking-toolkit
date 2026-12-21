@@ -82,6 +82,9 @@ for arg in "$@"; do
   esac
 done
 
+TMPDIR_SMOKE="$(mktemp -d "${TMPDIR:-/tmp}/tht-smoke.XXXXXX")"
+trap 'rm -rf "$TMPDIR_SMOKE"' EXIT
+
 PASS=0
 FAIL=0
 WARN=0
@@ -260,25 +263,25 @@ PY
   # aging past its TTL should not turn CI red on an unrelated change. Refresh
   # the data to clear it. Structural problems (missing _meta, unparseable date)
   # are still hard failures — those are real defects, not staleness.
-  if bash scripts/check-data-freshness.sh >/tmp/freshness.out 2>&1; then
+  if bash scripts/check-data-freshness.sh >"$TMPDIR_SMOKE/freshness.out" 2>&1; then
     ok "all data files within their declared TTL"
   else
-    if grep -qE "MISSING_META|BAD_DATE" /tmp/freshness.out; then
+    if grep -qE "MISSING_META|BAD_DATE" "$TMPDIR_SMOKE/freshness.out"; then
       fail "data file(s) missing _meta.last_updated or with an invalid date"
-      grep -E "MISSING_META|BAD_DATE" /tmp/freshness.out | sed 's/^/      /'
+      grep -E "MISSING_META|BAD_DATE" "$TMPDIR_SMOKE/freshness.out" | sed 's/^/      /'
     fi
-    if grep -qE "STALE" /tmp/freshness.out; then
+    if grep -qE "STALE" "$TMPDIR_SMOKE/freshness.out"; then
       warn "stale data files past TTL (refresh: python3 scripts/refresh-transfer-bonuses.py / scripts/refresh-hotel-data.py)"
-      grep -E "STALE" /tmp/freshness.out | sed 's/^/      /'
+      grep -E "STALE" "$TMPDIR_SMOKE/freshness.out" | sed 's/^/      /'
     fi
   fi
 
   # 7. README and llms.txt match generated tables (drift detection)
-  if bash scripts/gen-skill-tables.sh --check >/tmp/gendrift.out 2>&1; then
+  if bash scripts/gen-skill-tables.sh --check >"$TMPDIR_SMOKE/gendrift.out" 2>&1; then
     ok "README.md and llms.txt match generated tables"
   else
     fail "README.md or llms.txt drifted from generated tables (run: bash scripts/gen-skill-tables.sh)"
-    sed 's/^/      /' /tmp/gendrift.out | head -30
+    sed 's/^/      /' "$TMPDIR_SMOKE/gendrift.out" | head -30
   fi
 
   # 8. Claude plugin manifest + marketplace validate
@@ -286,17 +289,17 @@ PY
     if command -v claude >/dev/null 2>&1; then
       # Run with a hard timeout in case the CLI hangs (e.g., interactive auth
       # prompt in a CI environment without credentials). Exit code 124 = timeout.
-      if timeout 30 claude plugin validate . >/tmp/plugin-validate.out 2>&1; then
+      if timeout 30 claude plugin validate . >"$TMPDIR_SMOKE/plugin-validate.out" 2>&1; then
         ok "Claude plugin + marketplace manifests valid"
       else
         rc=$?
         if [ "$rc" -eq 124 ]; then
           skip "claude plugin validate timed out (likely an auth prompt in non-interactive CI)"
-        elif grep -qiE "log in|please run.*login|not logged in|unauthorized|api key" /tmp/plugin-validate.out; then
+        elif grep -qiE "log in|please run.*login|not logged in|unauthorized|api key" "$TMPDIR_SMOKE/plugin-validate.out"; then
           skip "claude plugin validate needs auth (skipping in this environment)"
         else
           fail "Claude plugin or marketplace validation failed"
-          sed 's/^/      /' /tmp/plugin-validate.out | head -10
+          sed 's/^/      /' "$TMPDIR_SMOKE/plugin-validate.out" | head -10
         fi
       fi
     else
@@ -307,7 +310,7 @@ PY
   fi
 
   # 8b. Agent Plugins v1 package (Hermes Agent): root plugin.json + mcp.json
-  if python3 - <<'PY' >/tmp/agent-plugin.out 2>&1
+  if python3 - <<'PY' >"$TMPDIR_SMOKE/agent-plugin.out" 2>&1
 import json, sys
 errors = []
 try:
@@ -333,7 +336,7 @@ PY
     ok "Agent Plugins v1: plugin.json + mcp.json schema, version, Airbnb pin"
   else
     fail "Agent Plugins v1 manifest check failed"
-    sed 's/^/      /' /tmp/agent-plugin.out | head -10
+    sed 's/^/      /' "$TMPDIR_SMOKE/agent-plugin.out" | head -10
   fi
 
   # 8c. `hermes plugins validate` (needs an absolute path; the CLI may change cwd).
@@ -342,14 +345,14 @@ PY
   # `hermes plugins install` runs, so a curl line that interpolates a *_KEY
   # variable in a SKILL.md blocks the install.
   if command -v hermes >/dev/null 2>&1; then
-    timeout 180 hermes plugins validate --json "$REPO_DIR" >/tmp/hermes-validate.json 2>/tmp/hermes-validate.err
+    timeout 180 hermes plugins validate --json "$REPO_DIR" >"$TMPDIR_SMOKE/hermes-validate.json" 2>"$TMPDIR_SMOKE/hermes-validate.err"
     rc=$?
     if [ "$rc" -eq 124 ]; then
       skip "hermes plugins validate timed out"
-    elif python3 - <<'PY' >/tmp/hermes-validate.out 2>&1
+    elif python3 - "$TMPDIR_SMOKE/hermes-validate.json" <<'PY' >"$TMPDIR_SMOKE/hermes-validate.out" 2>&1
 import json, sys
 try:
-    report = json.load(open('/tmp/hermes-validate.json'))
+    report = json.load(open(sys.argv[1]))
 except ValueError:
     sys.exit('hermes plugins validate did not return JSON')
 checks = report.get('checks', [])
@@ -366,7 +369,7 @@ PY
       ok "hermes plugins validate: clean (skills + MCP servers load, security scan safe)"
     else
       fail "hermes plugins validate failed"
-      sed 's/^/      /' /tmp/hermes-validate.out /tmp/hermes-validate.err | head -15
+      sed 's/^/      /' "$TMPDIR_SMOKE/hermes-validate.out" "$TMPDIR_SMOKE/hermes-validate.err" | head -15
     fi
   else
     skip "hermes CLI not installed (skipping hermes plugins validate)"
@@ -402,7 +405,7 @@ PY
   fi
 
   # 9b. rules/AGENTS.md (Antigravity plugin rule) is CLAUDE.md minus frontmatter
-  if bash scripts/sync-agent.sh --check >/tmp/sync-agent-check.out 2>&1; then
+  if bash scripts/sync-agent.sh --check >"$TMPDIR_SMOKE/sync-agent-check.out" 2>&1; then
     if head -1 rules/AGENTS.md | grep -q '^---$'; then
       fail "rules/AGENTS.md starts with frontmatter; Antigravity would inject it as text (run: bash scripts/sync-agent.sh)"
     else
@@ -410,7 +413,7 @@ PY
     fi
   else
     fail "rules/AGENTS.md or agents/travel-hacker.md drifted from CLAUDE.md (run: bash scripts/sync-agent.sh)"
-    sed 's/^/      /' /tmp/sync-agent-check.out | head -5
+    sed 's/^/      /' "$TMPDIR_SMOKE/sync-agent-check.out" | head -5
   fi
 
   # 10. Plugin component discovery: skills/, .mcp.json present and parseable
@@ -529,11 +532,11 @@ PY
   # other warning fails. See antigravity.google/docs/build-plugins
   # ("Warnings in multi-tool repositories").
   if command -v agy >/dev/null 2>&1; then
-    timeout 120 agy plugin validate --json . >/tmp/agy-validate.json 2>/tmp/agy-validate.err
+    timeout 120 agy plugin validate --json . >"$TMPDIR_SMOKE/agy-validate.json" 2>"$TMPDIR_SMOKE/agy-validate.err"
     rc=$?
     if [ "$rc" -eq 124 ]; then
       skip "agy plugin validate timed out"
-    elif agy_summary=$(python3 - /tmp/agy-validate.json <<'PY' 2>&1
+    elif agy_summary=$(python3 - "$TMPDIR_SMOKE/agy-validate.json" <<'PY' 2>&1
 import json, sys
 try:
     report = json.load(open(sys.argv[1]))
@@ -561,7 +564,7 @@ PY
     else
       fail "agy plugin validate reported problems"
       printf '%s\n' "$agy_summary" | sed 's/^/      /'
-      sed 's/^/      /' /tmp/agy-validate.err | head -5
+      sed 's/^/      /' "$TMPDIR_SMOKE/agy-validate.err" | head -5
     fi
   else
     skip "agy CLI not installed (skipping Antigravity plugin validation)"
@@ -571,9 +574,9 @@ PY
   py_errors=0
   for py in scripts/*.py; do
     [ -e "$py" ] || continue
-    if ! python3 -m py_compile "$py" 2>/tmp/pycompile.out; then
+    if ! python3 -m py_compile "$py" 2>"$TMPDIR_SMOKE/pycompile.out"; then
       echo "      py_compile failed: $py"
-      sed 's/^/        /' /tmp/pycompile.out
+      sed 's/^/        /' "$TMPDIR_SMOKE/pycompile.out"
       py_errors=$((py_errors+1))
     fi
   done
@@ -587,9 +590,9 @@ PY
   sh_errors=0
   for sh in scripts/*.sh; do
     [ -e "$sh" ] || continue
-    if ! bash -n "$sh" 2>/tmp/bashn.out; then
+    if ! bash -n "$sh" 2>"$TMPDIR_SMOKE/bashn.out"; then
       echo "      bash -n failed: $sh"
-      sed 's/^/        /' /tmp/bashn.out
+      sed 's/^/        /' "$TMPDIR_SMOKE/bashn.out"
       sh_errors=$((sh_errors+1))
     fi
   done
