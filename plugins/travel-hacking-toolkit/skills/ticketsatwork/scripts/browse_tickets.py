@@ -83,7 +83,10 @@ def browse_category(page, category, debug=False):
     """Load a theme-park / attraction category landing page.
     Path: /tickets/pages.php?sub=<slug>
     """
-    url = f"{HOMEPAGE}/tickets/pages.php?sub={category}"
+    import re
+    import urllib.parse
+    url = f"{HOMEPAGE}/tickets/pages.php?sub={urllib.parse.quote(str(category), safe='')}"
+    safe_slug = re.sub(r"[^A-Za-z0-9_-]", "_", str(category))
     log(f"loading category: {url}")
     page.goto(url, wait_until="domcontentloaded", timeout=60000)
     page.wait_for_timeout(5000)
@@ -95,8 +98,8 @@ def browse_category(page, category, debug=False):
         return page.content()
 
     _wait_for_cards(page, debug)
-    shot(page, f"tickets_category_{category}", debug)
-    dump_html(page, f"tickets_category_{category}", debug)
+    shot(page, f"tickets_category_{safe_slug}", debug)
+    dump_html(page, f"tickets_category_{safe_slug}", debug)
     return page.content()
 
 

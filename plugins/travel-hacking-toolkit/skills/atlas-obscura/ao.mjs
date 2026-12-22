@@ -143,41 +143,42 @@ const showImages = args.includes('--images');
 try {
   let result;
 
+  const positional = args.filter(a => !a.startsWith('--'));
   switch (command) {
     case 'search':
-      if (args.filter(a => !a.startsWith('--')).length < 2) {
+      if (positional.length < 2) {
         console.error('Usage: ao.mjs search <lat> <lng> [--all] [--images]');
         process.exit(1);
       }
       if (args.includes('--all')) {
-        result = await searchQuick(args[0], args[1], { images: showImages });
+        result = await searchQuick(positional[0], positional[1], { images: showImages });
       } else {
-        result = await search(args[0], args[1], { images: showImages });
+        result = await search(positional[0], positional[1], { images: showImages });
       }
       break;
 
     case 'quick':
-      if (args.filter(a => !a.startsWith('--')).length < 2) {
+      if (positional.length < 2) {
         console.error('Usage: ao.mjs quick <lat> <lng> [--images]');
         process.exit(1);
       }
-      result = await searchQuick(args[0], args[1], { images: showImages });
+      result = await searchQuick(positional[0], positional[1], { images: showImages });
       break;
 
     case 'place':
-      if (!args[0]) {
+      if (!positional[0]) {
         console.error('Usage: ao.mjs place <id> [--images]');
         process.exit(1);
       }
-      result = await placeDetail(args[0], { images: showImages });
+      result = await placeDetail(positional[0], { images: showImages });
       break;
 
     case 'short':
-      if (!args[0]) {
+      if (!positional[0]) {
         console.error('Usage: ao.mjs short <id> [--images]');
         process.exit(1);
       }
-      result = await placeShort(args[0], { images: showImages });
+      result = await placeShort(positional[0], { images: showImages });
       break;
 
     default:

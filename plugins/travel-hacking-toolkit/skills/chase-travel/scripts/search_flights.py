@@ -551,7 +551,9 @@ def login(page, context, username, password, cookie_path):
         time.sleep(0.5)
         page.fill("#password-text-input-field", password)
         time.sleep(0.5)
-        page.query_selector("button#signin-button").click()
+        signin_btn = page.query_selector("button#signin-button")
+        if signin_btn:
+            signin_btn.click()
     else:
         page.goto(
             "https://secure01ea.chase.com/web/auth/#/logon/logon/chaseOnline",
@@ -562,7 +564,7 @@ def login(page, context, username, password, cookie_path):
         time.sleep(0.5)
         page.fill("#password-input-field-input", password)
         time.sleep(0.5)
-        page.evaluate('document.getElementById("rememberMe").checked = true')
+        page.evaluate('const cb = document.getElementById("rememberMe"); if (cb) cb.checked = true;')
         time.sleep(0.5)
         page.click("button#signin-button")
 
@@ -760,8 +762,7 @@ def extract_cxl_payload(page):
                 decoded = base64.b64decode(value).decode("utf-8")
                 return json.loads(decoded)
             except Exception as e:
-                print(f"WARNING: Could not decode cxlPayload: {e}", file=sys.stderr)
-                print(f"  Raw value: {c['value'][:100]}...", file=sys.stderr)
+                print(f"WARNING: Could not decode cxlPayload: {e} (length={len(c.get('value') or '')})", file=sys.stderr)
     return None
 
 

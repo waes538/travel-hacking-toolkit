@@ -14,7 +14,8 @@ set -eu
 
 # --- Detect shell and rc file ---
 
-USER_SHELL="${SHELL##*/}"
+_SHELL_PATH="${SHELL:-}"
+USER_SHELL="${_SHELL_PATH##*/}"
 case "$USER_SHELL" in
   zsh)  RCFILE="$HOME/.zshrc"   ; SYNTAX="bash" ;;
   bash)
@@ -63,10 +64,17 @@ already_set() {
 
 # Build the export line for the appropriate shell
 build_line() {
-  local key="$1" value="$2"
+  local key="$1" value="$2" escaped
   case "$SYNTAX" in
-    bash) printf "export %s=%s\n" "$key" "'$value'" ;;
-    fish) printf "set -gx %s %s\n" "$key" "'$value'" ;;
+    bash)
+      escaped="${value//\'/\'\\\'\'}"
+      printf "export %s='%s'\n" "$key" "$escaped"
+      ;;
+    fish)
+      escaped="${value//\\/\\\\}"
+      escaped="${escaped//\'/\\\'}"
+      printf "set -gx %s '%s'\n" "$key" "$escaped"
+      ;;
   esac
 }
 
