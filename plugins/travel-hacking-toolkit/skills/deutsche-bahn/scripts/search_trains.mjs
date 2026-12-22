@@ -69,6 +69,21 @@ async function searchStations(query) {
   }
 }
 
+function berlinDate(dateStr, timeStr) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const [hh, mm] = (timeStr || '08:00').split(':').map(Number);
+  const utcGuess = new Date(Date.UTC(y, m - 1, d, hh, mm, 0));
+  const fmt = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Berlin',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  });
+  const parts = Object.fromEntries(fmt.formatToParts(utcGuess).map(p => [p.type, Number(p.value)]));
+  const asLocalUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, 0);
+  const offsetMs = asLocalUtc - utcGuess.getTime();
+  return new Date(Date.UTC(y, m - 1, d, hh, mm, 0) - offsetMs);
+}
+
 async function searchJourneys(fromInput, toInput) {
   const date = getArg('--date', null);
   const time = getArg('--time', null);
@@ -79,8 +94,7 @@ async function searchJourneys(fromInput, toInput) {
 
   const opts = {results: results};
   if (date) {
-    const timeStr = time || '08:00';
-    opts.departure = new Date(date + 'T' + timeStr + ':00+02:00');
+    opts.departure = berlinDate(date, time || '08:00');
   }
 
   const result = await client.journeys(fromId, toId, opts);
@@ -94,7 +108,7 @@ async function searchJourneys(fromInput, toInput) {
     const firstLeg = j.legs[0];
     const lastLeg = j.legs[j.legs.length - 1];
     const durMin = Math.round((new Date(lastLeg.arrival) - new Date(firstLeg.departure)) / 60000);
-    const transfers = j.legs.filter(l => l.line).length - 1;
+    const transfers = Math.max(0, j.legs.filter(l => l.line).length - 1);
 
     console.log('--- Option ' + (i + 1) + ': ' + formatDuration(durMin) + ' (' + transfers + ' transfer' + (transfers !== 1 ? 's' : '') + ') ---');
 
@@ -126,14 +140,13 @@ async function searchDepartures(stationInput) {
 
   const opts = {results: results};
   if (date) {
-    const timeStr = time || '08:00';
-    opts.when = new Date(date + 'T' + timeStr + ':00+02:00');
+    opts.when = berlinDate(date, time || '08:00');
   }
 
   const result = await client.departures(stationId, opts);
 
   console.log('Departures from ' + stationInput + ':\n');
-  console.log('  ' + pad('Time', 8) + pad('Line', 14) + pad('Destination', 35) + 'Platform');
+  console.log('  ' + pad('Time', 14) + pad('Line', 14) + pad('Destination', 35) + 'Platform');
   console.log('  ' + '-'.repeat(70));
 
   for (const d of result.departures) {
@@ -141,7 +154,8 @@ async function searchDepartures(stationInput) {
     const line = (d.line && d.line.name) || '?';
     const dest = (d.destination && d.destination.name) || d.direction || '?';
     const platform = d.platform || d.plannedPlatform || '';
-    const delay = d.delay ? ' (+' + Math.round(d.delay / 60) + 'm)' : '';
+    const delayMin = d.delay ? Math.round(d.delay / 60) : 0;
+    const delay = delayMin ? ` (${delayMin > 0 ? '+' : ''}${delayMin}m)` : '';
     console.log('  ' + pad(depTime + delay, 14) + pad(line, 14) + pad(dest, 35) + platform);
   }
 }

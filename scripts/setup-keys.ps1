@@ -30,10 +30,10 @@ $KeysSkipped = 0
 $NewLines = @()
 
 function Already-Set($key) {
-    $content = Get-Content $PROFILE -ErrorAction SilentlyContinue
-    if ($null -eq $content) { return $false }
+    $content = @(Get-Content $PROFILE -ErrorAction SilentlyContinue)
+    if ($content.Count -eq 0) { return $false }
     $pattern = '^\s*\$env:' + [regex]::Escape($key) + '\s*='
-    return ($content -match $pattern).Count -gt 0
+    return @($content -match $pattern).Count -gt 0
 }
 
 function Prompt-Key($key, $desc, $url, $minLen = 10) {

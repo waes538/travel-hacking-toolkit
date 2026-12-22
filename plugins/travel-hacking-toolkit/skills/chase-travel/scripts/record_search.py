@@ -146,10 +146,7 @@ def main():
                     file=sys.stderr,
                 )
 
-        page.on("request", on_request)
-        page.on("response", on_response)
-
-        # Login
+        # Login before attaching network capture so login credentials/tokens are not recorded
         if not login(page, ctx, username, password, cookie_path):
             print("ERROR: Login failed", file=sys.stderr)
             ctx.close()
@@ -157,21 +154,24 @@ def main():
 
         print("Login succeeded.", file=sys.stderr)
 
+        page.on("request", on_request)
+        page.on("response", on_response)
+
         # Handle account selector
         if "account-selector" in page.url.lower():
-            time.sleep(3)
+            page.wait_for_timeout(3000)
             card_link = page.query_selector(
                 'a[aria-label*="CREDIT CARD"], a.list-item__navigational'
             )
             if card_link:
                 card_link.click()
-                time.sleep(8)
+                page.wait_for_timeout(8000)
 
         # Navigate to flights
-        from search_flights import FLIGHTS_URL
+        from search_flights import _portal_url
 
-        page.goto(FLIGHTS_URL, timeout=30000)
-        time.sleep(8)
+        page.goto(_portal_url(), timeout=30000)
+        page.wait_for_timeout(8000)
 
         # Kill modal aggressively
         page.evaluate("""
@@ -189,7 +189,7 @@ def main():
             });
             obs.observe(document.body, {childList: true, subtree: true});
         """)
-        time.sleep(1)
+        page.wait_for_timeout(1000)
 
         print("\n" + "=" * 60, file=sys.stderr)
         print("READY! Do the flight search in the browser window.", file=sys.stderr)
@@ -227,7 +227,7 @@ def main():
                         "interim": True,
                     },
                 )
-            time.sleep(5)
+            page.wait_for_timeout(5000)
 
         # Take final screenshot
         page.screenshot(path=screenshot_path, full_page=True)

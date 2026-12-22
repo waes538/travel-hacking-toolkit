@@ -173,23 +173,25 @@ def check_leg(page, leg, label):
     baseline = leg.get("baseline_pts")
     target_flight_num = leg.get("flight_number")
 
-    # Look for the SPECIFIC booked flight first
-    booked = find_specific_flight(flights, target_flight_num)
-    if booked is None and target_flight_num:
-        return {
-            "label": label,
-            "origin": leg["origin"],
-            "dest": leg["dest"],
-            "date": leg["date"],
-            "baseline_pts": baseline,
-            "current_pts": None,
-            "savings_pts": None,
-            "status": "booked_flight_not_in_results",
-            "flight_count": len(flights),
-            "target_flight_number": target_flight_num,
-        }
-
-    booked_pts = parse_basic_pts(booked) if booked else None
+    # Look for the SPECIFIC booked flight first; fall back to cheapest Basic when omitted
+    if target_flight_num:
+        booked = find_specific_flight(flights, target_flight_num)
+        if booked is None:
+            return {
+                "label": label,
+                "origin": leg["origin"],
+                "dest": leg["dest"],
+                "date": leg["date"],
+                "baseline_pts": baseline,
+                "current_pts": None,
+                "savings_pts": None,
+                "status": "booked_flight_not_in_results",
+                "flight_count": len(flights),
+                "target_flight_number": target_flight_num,
+            }
+        booked_pts = parse_basic_pts(booked)
+    else:
+        booked_pts, booked = cheapest_basic_pts(flights)
 
     if booked_pts is None:
         return {

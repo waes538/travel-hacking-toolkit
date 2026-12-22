@@ -282,13 +282,21 @@ def _unresolved_secret(value):
     return "://" in (value or "").strip().strip("\"'")
 
 
+def _write_2fa_status(status):
+    for path in ("/tmp/amex-2fa-status.txt", "/tmp/host/amex-2fa-status.txt"):
+        if path.startswith("/tmp/host/") and not os.path.isdir("/tmp/host"):
+            continue
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(status)
+        except OSError:
+            pass
+
+
 def _emit_bad_credentials(reason):
     """Fail loud on bad credentials so login failures aren't misread as walls."""
-    try:
-        with open("/tmp/amex-2fa-status.txt", "w") as f:
-            f.write("BAD_CREDENTIALS")
-    except OSError:
-        pass
+    _write_2fa_status("BAD_CREDENTIALS")
     print("AMEX_BAD_CREDENTIALS", flush=True)
     print(f"CREDENTIAL ERROR: {reason}.", file=sys.stderr)
     print(
@@ -314,11 +322,7 @@ def _captcha_present(page):
 
 def _emit_human_login_needed(reason):
     """Signal that login hit a wall only a human can pass (see SKILL.md)."""
-    try:
-        with open("/tmp/amex-2fa-status.txt", "w") as f:
-            f.write("HUMAN_LOGIN_NEEDED")
-    except OSError:
-        pass
+    _write_2fa_status("HUMAN_LOGIN_NEEDED")
     print("AMEX_HUMAN_LOGIN_NEEDED", flush=True)
     print(f"HUMAN LOGIN REQUIRED: {reason}.", file=sys.stderr)
     print(
@@ -2642,6 +2646,30 @@ def main():
             page.goto(AMEX_FLIGHTS_URL, timeout=30000)
             page.wait_for_timeout(5000)
 
+            def _save_amex_capture(payload):
+                cap_dir = os.environ.get("AMEX_CAPTURE_DIR") or os.path.expanduser("~/.cache/amex-travel")
+                os.makedirs(cap_dir, mode=0o700, exist_ok=True)
+                os.chmod(cap_dir, 0o700)
+                cap_path = os.path.join(cap_dir, "amex-network-capture.json")
+                sensitive = {"authorization", "cookie", "set-cookie", "x-csrf-token", "proxy-authorization"}
+                def _redact_entries(entries):
+                    out = []
+                    for e in entries:
+                        if isinstance(e, dict) and isinstance(e.get("headers"), dict):
+                            e = {**e, "headers": {k: ("[REDACTED]" if str(k).lower() in sensitive else v) for k, v in e["headers"].items()}}
+                        out.append(e)
+                    return out
+                safe_payload = {
+                    **payload,
+                    "requests": _redact_entries(payload.get("requests", [])),
+                    "responses": _redact_entries(payload.get("responses", [])),
+                }
+                fd = os.open(cap_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    os.fchmod(f.fileno(), 0o600)
+                    json.dump(safe_payload, f, indent=2, default=str)
+                return cap_path
+
             print(
                 "\nREADY. Do your search. Create /tmp/amex-record-done.txt when done.",
                 file=sys.stderr,
@@ -2651,8 +2679,7 @@ def main():
                     os.remove("/tmp/amex-record-done.txt")
                     break
                 page.wait_for_timeout(5000)
-                with open("/tmp/amex-network-capture.json", "w") as f:
-                    json.dump(captured, f, indent=2, default=str)
+                _save_amex_capture(captured)
                 print(
                     f"  [{len(captured['requests'])}req/{len(captured['responses'])}res]",
                     file=sys.stderr,
@@ -2661,10 +2688,9 @@ def main():
             save_cookies(ctx, cookie_path)
             ctx.close()
 
-            with open("/tmp/amex-network-capture.json", "w") as f:
-                json.dump(captured, f, indent=2, default=str)
+            cap_path = _save_amex_capture(captured)
             print(
-                f"Saved {len(captured['requests'])} req, {len(captured['responses'])} resp",
+                f"Saved {len(captured['requests'])} req, {len(captured['responses'])} resp to {cap_path}",
                 file=sys.stderr,
             )
             sys.exit(0)

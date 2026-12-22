@@ -383,8 +383,13 @@ def main():
         )
         sys.exit(1)
 
+    import re
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", str(args.profile or "")):
+        print("Error: --profile must match [A-Za-z0-9_-]+", file=sys.stderr)
+        sys.exit(2)
     profile_dir = os.path.expanduser(f"~/.aa-browser-profiles/{args.profile}")
-    os.makedirs(profile_dir, exist_ok=True)
+    os.makedirs(profile_dir, mode=0o700, exist_ok=True)
+    os.chmod(profile_dir, 0o700)
     log(f"Using profile: {profile_dir}")
 
     result = {
@@ -511,15 +516,23 @@ def main():
                     log("Waiting for 2FA verification...")
                     page.wait_for_timeout(8000)
 
+                    def _save_debug_screenshot():
+                        dbg_dir = os.path.expanduser("~/.cache/american-airlines")
+                        os.makedirs(dbg_dir, mode=0o700, exist_ok=True)
+                        os.chmod(dbg_dir, 0o700)
+                        dbg_path = os.path.join(dbg_dir, "aa-debug.png")
+                        page.screenshot(path=dbg_path, full_page=True)
+                        os.chmod(dbg_path, 0o600)
+
                     # Check if still on 2FA page (code rejected)
                     if is_on_2fa_page(page):
                         log("Still on 2FA page. Code may have been rejected.")
-                        page.screenshot(path="/tmp/aa-debug.png", full_page=True)
+                        _save_debug_screenshot()
                         result["error"] = (
                             "2FA code rejected or Verify button not clicked"
                         )
                         result["status"] = "2fa_failed"
-                        _output(result, args.json_output)
+                        _output(result, args.json_output, args.code_file)
                         return
 
                     log(f"Post-2FA URL: {page.url}")
@@ -536,12 +549,20 @@ def main():
             )
             page.wait_for_timeout(5000)
 
+            def _save_dbg():
+                dbg_dir = os.path.expanduser("~/.cache/american-airlines")
+                os.makedirs(dbg_dir, mode=0o700, exist_ok=True)
+                os.chmod(dbg_dir, 0o700)
+                dbg_path = os.path.join(dbg_dir, "aa-debug.png")
+                page.screenshot(path=dbg_path, full_page=True)
+                os.chmod(dbg_path, 0o600)
+
             # Check if we got redirected back to login (not authenticated)
             if "login.aa.com" in page.url:
                 log("Redirected to login. Authentication failed.")
-                page.screenshot(path="/tmp/aa-debug.png", full_page=True)
+                _save_dbg()
                 result["error"] = "Not authenticated after login flow"
-                _output(result, args.json_output)
+                _output(result, args.json_output, args.code_file)
                 return
 
             # Step 6: Extract data
@@ -551,9 +572,8 @@ def main():
                 result["status"] = "completed"
             else:
                 log("Could not extract miles. Taking debug screenshot...")
-                page.screenshot(path="/tmp/aa-debug.png", full_page=True)
-                log(f"Current URL: {page.url}")
-                log(f"Page text (first 1500 chars): {body[:1500]}")
+                _save_dbg()
+                log(f"Current URL: {page.url} (body_len={len(body or '')})")
                 result["status"] = "partial"
                 result["error"] = "Could not parse miles balance"
 
@@ -564,10 +584,10 @@ def main():
         finally:
             ctx.close()
 
-    _output(result, args.json_output)
+    _output(result, args.json_output, args.code_file)
 
 
-def _output(result, as_json):
+def _output(result, as_json, code_file="/tmp/aa-2fa-code.txt"):
     if as_json:
         print(json.dumps(result, indent=2))
     else:
@@ -581,7 +601,7 @@ def _output(result, as_json):
             if result.get("loyalty_points"):
                 print(f"Loyalty Points: {result['loyalty_points']:,}")
         elif result["status"] == "2fa_required":
-            print(f"2FA required. Write 6-digit code to /tmp/aa-2fa-code.txt")
+            print(f"2FA required. Write 6-digit code to {code_file}")
         else:
             print(f"Failed: {result.get('error', 'unknown')}")
 
