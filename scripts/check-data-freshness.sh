@@ -29,7 +29,10 @@ done
 # Default TTL when a file does not declare one
 DEFAULT_TTL=90
 
-today_epoch=$(date +%s)
+today_ymd=$(date -u +%Y-%m-%d)
+if today_epoch=$(date -u -j -f "%Y-%m-%d %H:%M:%S" "$today_ymd 00:00:00" "+%s" 2>/dev/null); then :
+else today_epoch=$(date -u -d "$today_ymd" "+%s")
+fi
 results=()
 fail=0
 
@@ -47,9 +50,9 @@ for f in data/*.json; do
     continue
   fi
 
-  # macOS date vs GNU date both accept YYYY-MM-DD via different flags
-  if last_epoch=$(date -j -f "%Y-%m-%d" "$last" "+%s" 2>/dev/null); then :
-  elif last_epoch=$(date -d "$last" "+%s" 2>/dev/null); then :
+  # macOS date vs GNU date both accept YYYY-MM-DD via different flags (in UTC)
+  if last_epoch=$(date -u -j -f "%Y-%m-%d %H:%M:%S" "$last 00:00:00" "+%s" 2>/dev/null); then :
+  elif last_epoch=$(date -u -d "$last" "+%s" 2>/dev/null); then :
   else
     results+=("$f|invalid|0|$ttl|BAD_DATE")
     fail=1

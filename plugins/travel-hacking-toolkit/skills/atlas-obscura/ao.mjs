@@ -95,7 +95,12 @@ function formatPlace(p, { full = false, images = false } = {}) {
 }
 
 async function search(lat, lng, { filterBoring = true, images = false } = {}) {
-  const response = await atlasObscura.search({ lat: parseFloat(lat), lng: parseFloat(lng) });
+  const parsedLat = parseFloat(lat);
+  const parsedLng = parseFloat(lng);
+  if (!Number.isFinite(parsedLat) || !Number.isFinite(parsedLng)) {
+    throw new Error(`Invalid coordinates: lat=${lat}, lng=${lng}`);
+  }
+  const response = await atlasObscura.search({ lat: parsedLat, lng: parsedLng });
   const results = response.results || response;
 
   if (!filterBoring) return results.map(r => formatPlace(r, { images }));
@@ -119,20 +124,33 @@ async function search(lat, lng, { filterBoring = true, images = false } = {}) {
 }
 
 async function searchQuick(lat, lng, { images = false } = {}) {
-  const response = await atlasObscura.search({ lat: parseFloat(lat), lng: parseFloat(lng) });
+  const parsedLat = parseFloat(lat);
+  const parsedLng = parseFloat(lng);
+  if (!Number.isFinite(parsedLat) || !Number.isFinite(parsedLng)) {
+    throw new Error(`Invalid coordinates: lat=${lat}, lng=${lng}`);
+  }
+  const response = await atlasObscura.search({ lat: parsedLat, lng: parsedLng });
   const results = response.results || response;
   return results.map(r => formatPlace(r, { images }));
 }
 
 async function placeDetail(id, { images = false } = {}) {
-  const place = await atlasObscura.placeFull(parseInt(id));
+  const parsedId = parseInt(id, 10);
+  if (!Number.isFinite(parsedId)) {
+    throw new Error(`Invalid place id: ${id}`);
+  }
+  const place = await atlasObscura.placeFull(parsedId);
   const formatted = formatPlace(place, { full: true, images });
   formatted.interest_score = interestScore(place);
   return formatted;
 }
 
 async function placeShort(id, { images = false } = {}) {
-  const place = await atlasObscura.placeShort(parseInt(id));
+  const parsedId = parseInt(id, 10);
+  if (!Number.isFinite(parsedId)) {
+    throw new Error(`Invalid place id: ${id}`);
+  }
+  const place = await atlasObscura.placeShort(parsedId);
   return formatPlace(place, { images });
 }
 

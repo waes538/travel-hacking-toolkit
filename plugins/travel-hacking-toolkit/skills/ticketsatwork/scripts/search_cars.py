@@ -489,7 +489,7 @@ def main():
         shutil.rmtree(tmpdir, ignore_errors=True)
 
     if args.raw_html_out and raw_html:
-        Path(args.raw_html_out).write_text(raw_html)
+        Path(args.raw_html_out).write_text(raw_html, encoding="utf-8")
         log(f"raw HTML saved: {args.raw_html_out}")
 
     output = {

@@ -266,13 +266,20 @@ PY
   if bash scripts/check-data-freshness.sh >"$TMPDIR_SMOKE/freshness.out" 2>&1; then
     ok "all data files within their declared TTL"
   else
+    matched=0
     if grep -qE "MISSING_META|BAD_DATE" "$TMPDIR_SMOKE/freshness.out"; then
       fail "data file(s) missing _meta.last_updated or with an invalid date"
       grep -E "MISSING_META|BAD_DATE" "$TMPDIR_SMOKE/freshness.out" | sed 's/^/      /'
+      matched=1
     fi
     if grep -qE "STALE" "$TMPDIR_SMOKE/freshness.out"; then
       warn "stale data files past TTL (refresh: python3 scripts/refresh-transfer-bonuses.py / scripts/refresh-hotel-data.py)"
       grep -E "STALE" "$TMPDIR_SMOKE/freshness.out" | sed 's/^/      /'
+      matched=1
+    fi
+    if [ "$matched" -eq 0 ]; then
+      fail "check-data-freshness.sh exited non-zero unexpectedly"
+      sed 's/^/      /' "$TMPDIR_SMOKE/freshness.out" | head -20
     fi
   fi
 
@@ -570,36 +577,61 @@ PY
     skip "agy CLI not installed (skipping Antigravity plugin validation)"
   fi
 
-  # 11. All Python scripts compile
+  # 11. All Python scripts compile (top-level + skill scripts)
   py_errors=0
-  for py in scripts/*.py; do
-    [ -e "$py" ] || continue
+  while IFS= read -r -d '' py; do
     if ! python3 -m py_compile "$py" 2>"$TMPDIR_SMOKE/pycompile.out"; then
       echo "      py_compile failed: $py"
       sed 's/^/        /' "$TMPDIR_SMOKE/pycompile.out"
       py_errors=$((py_errors+1))
     fi
-  done
+  done < <(
+    find scripts -maxdepth 1 -name '*.py' -print0
+    find plugins/travel-hacking-toolkit/skills -path '*/scripts/*.py' -print0
+  )
   if [ "$py_errors" -eq 0 ]; then
     ok "all Python scripts compile"
   else
     fail "$py_errors Python script(s) failed to compile"
   fi
 
-  # 12. All shell scripts parse (bash -n)
+  # 12. All shell scripts parse (bash -n) (top-level + skill scripts)
   sh_errors=0
-  for sh in scripts/*.sh; do
-    [ -e "$sh" ] || continue
+  while IFS= read -r -d '' sh; do
     if ! bash -n "$sh" 2>"$TMPDIR_SMOKE/bashn.out"; then
       echo "      bash -n failed: $sh"
       sed 's/^/        /' "$TMPDIR_SMOKE/bashn.out"
       sh_errors=$((sh_errors+1))
     fi
-  done
+  done < <(
+    find scripts -maxdepth 1 -name '*.sh' -print0
+    find plugins/travel-hacking-toolkit/skills -path '*/scripts/*.sh' -print0
+  )
   if [ "$sh_errors" -eq 0 ]; then
     ok "all shell scripts parse (bash -n)"
   else
     fail "$sh_errors shell script(s) failed to parse"
+  fi
+
+  # 12b. All .mjs scripts parse (node --check)
+  if command -v node >/dev/null 2>&1; then
+    mjs_errors=0
+    while IFS= read -r -d '' mjs; do
+      if ! node --check "$mjs" 2>"$TMPDIR_SMOKE/nodecheck.out"; then
+        echo "      node --check failed: $mjs"
+        sed 's/^/        /' "$TMPDIR_SMOKE/nodecheck.out"
+        mjs_errors=$((mjs_errors+1))
+      fi
+    done < <(
+      find plugins/travel-hacking-toolkit/skills \( -path '*/scripts/*.mjs' -o -path '*/atlas-obscura/ao.mjs' \) -print0
+    )
+    if [ "$mjs_errors" -eq 0 ]; then
+      ok "all .mjs scripts parse (node --check)"
+    else
+      fail "$mjs_errors .mjs script(s) failed to parse"
+    fi
+  else
+    skip "node not installed (skipping .mjs syntax check)"
   fi
 
   # 13. All data files are valid JSON

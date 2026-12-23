@@ -289,6 +289,9 @@ build_llms_reference()     { llms_link_rows reference; }
 # Args: $1=section-id, $2=file, $3=generator function name
 # Mutates the file in place via temp file. Idempotent.
 # Portable: writes generator output to a temp file, reads it inside awk.
+_GEN_CLEANUP=()
+trap 'rm -f "${_GEN_CLEANUP[@]}"' EXIT
+
 replace_region() {
   local section="$1" file="$2" generator="$3"
   local begin="<!-- BEGIN: $section -->"
@@ -296,6 +299,7 @@ replace_region() {
   local tmp gen_tmp
   tmp="$(mktemp)"
   gen_tmp="$(mktemp)"
+  _GEN_CLEANUP+=("$tmp" "$gen_tmp")
   $generator > "$gen_tmp"
 
   awk -v begin="$begin" -v end="$end" -v gen_file="$gen_tmp" '
@@ -328,6 +332,7 @@ replace_region() {
     return 1
   fi
 
+  chmod 644 "$tmp"
   mv "$tmp" "$file"
 }
 

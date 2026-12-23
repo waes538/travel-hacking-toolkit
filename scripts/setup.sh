@@ -137,6 +137,8 @@ install_optional_tools() {
     docker pull ghcr.io/borski/ticketsatwork:latest 2>/dev/null && echo "  ✓ TicketsAtWork Docker image ready." || echo "  Could not pull TaW image. Build locally: docker build -t ticketsatwork skills/ticketsatwork/"
     docker pull ghcr.io/borski/chase-travel:latest 2>/dev/null && echo "  ✓ Chase Travel Docker image ready." || echo "  Could not pull Chase image. Build locally: docker build -t chase-travel skills/chase-travel/"
     docker pull ghcr.io/borski/amex-travel:latest 2>/dev/null && echo "  ✓ Amex Travel Docker image ready." || echo "  Could not pull Amex image. Build locally: docker build -t amex-travel skills/amex-travel/"
+    docker pull ghcr.io/borski/sutochno:latest 2>/dev/null && echo "  ✓ Sutochno Docker image ready." || echo "  Could not pull Sutochno image. Build locally: docker build -t sutochno skills/sutochno/"
+    docker pull ghcr.io/borski/vrbo:latest 2>/dev/null && echo "  ✓ VRBO Docker image ready." || echo "  Could not pull VRBO image. Build locally: docker build -t vrbo skills/vrbo/"
   else
     echo "  Docker not found."
     if python3 -c "import patchright" 2>/dev/null; then

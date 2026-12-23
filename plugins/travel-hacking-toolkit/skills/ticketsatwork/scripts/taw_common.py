@@ -23,25 +23,44 @@ def unescape(text):
 
 HOMEPAGE = "https://www.ticketsatwork.com"
 # When running in Docker, the host typically mounts /output. Locally, fall
-# back to /tmp/taw_debug. The script picks /output if it's a writable dir.
+# back to ~/.cache/ticketsatwork. The script picks /output if it's a writable dir.
 import os as _os
 if _os.path.isdir("/output") and _os.access("/output", _os.W_OK):
     DEBUG_DIR = Path("/output")
 else:
-    DEBUG_DIR = Path("/tmp/taw_debug")
+    DEBUG_DIR = Path.home() / ".cache" / "ticketsatwork"
 
 
 def log(msg, prefix="taw"):
     print(f"[{prefix}] {msg}", file=sys.stderr)
 
 
+def _prepare_debug_dir():
+    DEBUG_DIR.mkdir(parents=True, mode=0o700, exist_ok=True)
+    if DEBUG_DIR != Path("/output"):
+        try:
+            _os.chmod(DEBUG_DIR, 0o700)
+        except OSError:
+            pass
+
+
 def shot(page, name, debug=False):
     if not debug:
         return
-    DEBUG_DIR.mkdir(parents=True, exist_ok=True)
+    _prepare_debug_dir()
+    path = DEBUG_DIR / f"{name}.png"
     try:
-        page.screenshot(path=str(DEBUG_DIR / f"{name}.png"), full_page=True)
-        log(f"shot: {DEBUG_DIR / f'{name}.png'}")
+        fd = _os.open(
+            str(path),
+            _os.O_WRONLY | _os.O_CREAT | _os.O_TRUNC | getattr(_os, "O_NOFOLLOW", 0),
+            0o600,
+        )
+        if hasattr(_os, "fchmod"):
+            _os.fchmod(fd, 0o600)
+        _os.close(fd)
+        page.screenshot(path=str(path), full_page=True)
+        _os.chmod(path, 0o600)
+        log(f"shot: {path}")
     except Exception as e:
         log(f"shot {name} failed: {e}")
 
@@ -49,10 +68,19 @@ def shot(page, name, debug=False):
 def dump_html(page, name, debug=False):
     if not debug:
         return
-    DEBUG_DIR.mkdir(parents=True, exist_ok=True)
+    _prepare_debug_dir()
+    path = DEBUG_DIR / f"{name}.html"
     try:
-        (DEBUG_DIR / f"{name}.html").write_text(page.content())
-        log(f"html: {DEBUG_DIR / f'{name}.html'}")
+        fd = _os.open(
+            str(path),
+            _os.O_WRONLY | _os.O_CREAT | _os.O_TRUNC | getattr(_os, "O_NOFOLLOW", 0),
+            0o600,
+        )
+        if hasattr(_os, "fchmod"):
+            _os.fchmod(fd, 0o600)
+        with _os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(page.content())
+        log(f"html: {path}")
     except Exception as e:
         log(f"dump {name} failed: {e}")
 

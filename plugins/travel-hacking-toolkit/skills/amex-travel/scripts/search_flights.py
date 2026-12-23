@@ -55,12 +55,16 @@ def get_profile_dir():
     env_dir = os.environ.get("AMEX_PROFILE")
     if env_dir:
         return env_dir
+    if Path("/profiles/default").exists():
+        return "/profiles/default"
+    if Path("/profiles").exists():
+        return "/profiles/default"
     return str(Path.home() / ".amex-travel-profiles" / "default")
 
 
 def get_cookie_path():
     # In Docker, cookies are mounted at /profiles/cookies.json
-    if Path("/profiles/cookies.json").exists():
+    if Path("/profiles/cookies.json").exists() or Path("/profiles").exists():
         return "/profiles/cookies.json"
     profile = get_profile_dir()
     return os.path.join(os.path.dirname(profile), "cookies.json")
@@ -74,10 +78,14 @@ def write_private_json(path, data):
     directory = os.path.dirname(path)
     if directory:
         os.makedirs(directory, mode=0o700, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = os.open(
+        path,
+        os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0),
+        0o600,
+    )
     if hasattr(os, "fchmod"):
         os.fchmod(fd, 0o600)
-    with os.fdopen(fd, "w") as f:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, default=str)
 
 
@@ -161,12 +169,7 @@ def wait_for_2fa_code(timeout=120):
     # (/tmp/host, via -v /tmp:/tmp/host) and the local path, matching the
     # chase-travel skill so the host can feed the code into the container.
     code_files = ["/tmp/host/amex-2fa-code.txt", "/tmp/amex-2fa-code.txt"]
-    for status_path in ("/tmp/host/amex-2fa-status.txt", "/tmp/amex-2fa-status.txt"):
-        try:
-            with open(status_path, "w") as f:
-                f.write("CODE_NEEDED")
-        except OSError:
-            pass
+    _write_2fa_status("CODE_NEEDED")
     print("2FA_CODE_NEEDED", flush=True)
     print(
         "2FA REQUIRED: write code to /tmp/amex-2fa-code.txt (or /tmp/host/amex-2fa-code.txt in Docker)",
@@ -176,15 +179,18 @@ def wait_for_2fa_code(timeout=120):
     start = time.time()
     while time.time() - start < timeout:
         for code_file in code_files:
-            if os.path.exists(code_file):
-                with open(code_file) as f:
-                    code = f.read().strip()
-                if code:
-                    try:
-                        os.remove(code_file)
-                    except OSError:
-                        pass
-                    return code
+            try:
+                fd = os.open(code_file, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            except OSError:
+                continue
+            with os.fdopen(fd, "r", encoding="utf-8") as f:
+                code = f.read().strip()
+            if code:
+                try:
+                    os.remove(code_file)
+                except OSError:
+                    pass
+                return code
         time.sleep(2)
     return None
 
@@ -288,6 +294,8 @@ def _write_2fa_status(status):
             continue
         try:
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            if hasattr(os, "fchmod"):
+                os.fchmod(fd, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(status)
         except OSError:
@@ -1596,15 +1604,25 @@ def _dump_results_diagnostics(page):
         print(f"Results diag: {json.dumps(diag)[:1500]}", file=sys.stderr)
     except Exception as e:
         print(f"Results diag failed: {e}", file=sys.stderr)
-    for out_dir in ("/tmp/host", "/tmp"):
-        try:
-            path = os.path.join(out_dir, "amex-flight-results.html")
-            with open(path, "w") as f:
-                f.write(page.content())
-            print(f"Saved results HTML to {path}", file=sys.stderr)
-            break
-        except Exception:
-            continue
+    capture_dir = os.environ.get("AMEX_CAPTURE_DIR") or str(
+        Path.home() / ".cache" / "amex-travel"
+    )
+    try:
+        os.makedirs(capture_dir, mode=0o700, exist_ok=True)
+        os.chmod(capture_dir, 0o700)
+        path = os.path.join(capture_dir, "amex-flight-results.html")
+        fd = os.open(
+            path,
+            os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0),
+            0o600,
+        )
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(page.content())
+        print(f"Saved results HTML to {path}", file=sys.stderr)
+    except Exception:
+        pass
 
 
 def _extract_app_data_from_html(page):

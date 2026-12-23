@@ -71,20 +71,30 @@ def wait_for_code(code_file, timeout=120):
             log(f"2FA hook failed: {e}")
 
     # File polling fallback
-    if os.path.exists(code_file):
-        os.remove(code_file)
+    if os.path.lexists(code_file):
+        try:
+            os.remove(code_file)
+        except OSError:
+            pass
 
     log(f"2FA REQUIRED. Write 6-digit code to: {code_file}")
     log(f"Waiting up to {timeout}s for code...")
 
     start = time.time()
     while time.time() - start < timeout:
-        if os.path.exists(code_file):
-            with open(code_file, "r") as f:
-                code = f.read().strip()
-            if code and len(code) == 6 and code.isdigit():
+        try:
+            fd = os.open(code_file, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        except OSError:
+            time.sleep(2)
+            continue
+        with os.fdopen(fd, "r", encoding="utf-8") as f:
+            code = f.read().strip()
+        if code and len(code) == 6 and code.isdigit():
+            try:
                 os.remove(code_file)
-                return code
+            except OSError:
+                pass
+            return code
         time.sleep(2)
     return None
 

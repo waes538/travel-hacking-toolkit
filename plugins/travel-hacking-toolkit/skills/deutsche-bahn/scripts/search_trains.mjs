@@ -72,22 +72,27 @@ async function searchStations(query) {
 function berlinDate(dateStr, timeStr) {
   const [y, m, d] = dateStr.split('-').map(Number);
   const [hh, mm] = (timeStr || '08:00').split(':').map(Number);
-  const utcGuess = new Date(Date.UTC(y, m - 1, d, hh, mm, 0));
+  const targetUtc = Date.UTC(y, m - 1, d, hh, mm, 0);
   const fmt = new Intl.DateTimeFormat('en-US', {
     timeZone: 'Europe/Berlin',
     year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   });
-  const parts = Object.fromEntries(fmt.formatToParts(utcGuess).map(p => [p.type, Number(p.value)]));
-  const asLocalUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, 0);
-  const offsetMs = asLocalUtc - utcGuess.getTime();
-  return new Date(Date.UTC(y, m - 1, d, hh, mm, 0) - offsetMs);
+  const offsetAt = (ms) => {
+    const parts = Object.fromEntries(fmt.formatToParts(new Date(ms)).map(p => [p.type, Number(p.value)]));
+    const hour = parts.hour === 24 ? 0 : parts.hour;
+    return Date.UTC(parts.year, parts.month - 1, parts.day, hour, parts.minute, 0) - ms;
+  };
+  let utcMs = targetUtc - offsetAt(targetUtc);
+  utcMs = targetUtc - offsetAt(utcMs);
+  return new Date(utcMs);
 }
 
 async function searchJourneys(fromInput, toInput) {
   const date = getArg('--date', null);
   const time = getArg('--time', null);
-  const results = parseInt(getArg('--results', '5'));
+  const parsedResults = parseInt(getArg('--results', '5'), 10);
+  const results = Number.isFinite(parsedResults) && parsedResults > 0 ? parsedResults : 5;
 
   const fromId = await resolveStation(fromInput);
   const toId = await resolveStation(toInput);
@@ -105,6 +110,7 @@ async function searchJourneys(fromInput, toInput) {
 
   for (let i = 0; i < result.journeys.length; i++) {
     const j = result.journeys[i];
+    if (!j.legs?.length) continue;
     const firstLeg = j.legs[0];
     const lastLeg = j.legs[j.legs.length - 1];
     const durMin = Math.round((new Date(lastLeg.arrival) - new Date(firstLeg.departure)) / 60000);
@@ -134,7 +140,8 @@ async function searchJourneys(fromInput, toInput) {
 async function searchDepartures(stationInput) {
   const date = getArg('--date', null);
   const time = getArg('--time', null);
-  const results = parseInt(getArg('--results', '10'));
+  const parsedResults = parseInt(getArg('--results', '10'), 10);
+  const results = Number.isFinite(parsedResults) && parsedResults > 0 ? parsedResults : 10;
 
   const stationId = await resolveStation(stationInput);
 

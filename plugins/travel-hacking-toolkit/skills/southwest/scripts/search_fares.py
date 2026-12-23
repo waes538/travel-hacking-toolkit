@@ -15,6 +15,7 @@ import re
 import sys
 import tempfile
 import shutil
+from urllib.parse import urlencode
 from patchright.sync_api import sync_playwright
 
 
@@ -38,7 +39,7 @@ def build_url(origin, dest, depart, return_date=None, fare_type="USD"):
         "returnTimeOfDay": "ALL_DAY",
         "tripType": "roundtrip" if return_date else "oneway",
     }
-    return RESULTS_URL + "?" + "&".join(f"{k}={v}" for k, v in params.items())
+    return f"{RESULTS_URL}?{urlencode(params)}"
 
 
 FLIGHT_HEADER_RE = re.compile(r"^# ((?:WN)?\d+(?:\s*/\s*(?:WN)?\d+)*)\s*$", re.M)

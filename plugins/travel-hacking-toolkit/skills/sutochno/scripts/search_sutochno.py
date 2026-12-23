@@ -89,9 +89,31 @@ def build_city_url(city):
     elif city == BASE_DOMAIN:
         host = BASE_DOMAIN
     else:
-        # bare subdomain like "tbilisi"
+        # bare subdomain like "tbilisi" (must not contain dots / look like another host)
+        if not re.fullmatch(r"[a-z0-9-]+", city):
+            raise ValueError(f"invalid sutochno city/host: {city!r}")
         host = f"{city}.{BASE_DOMAIN}"
+    if not re.fullmatch(r"(?:[a-z0-9-]+\.)*sutochno\.ru", host):
+        raise ValueError(f"invalid sutochno city/host: {city!r}")
     return f"https://{host}/"
+
+
+def validate_sutochno_url(url):
+    """Ensure --url is https:// targeting sutochno.ru or a subdomain."""
+    from urllib.parse import urlsplit
+
+    raw = (url or "").strip()
+    parsed = urlsplit(raw)
+    host = (parsed.hostname or "").lower()
+    if (
+        parsed.scheme != "https"
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.port not in (None, 443)
+        or not re.fullmatch(r"(?:[a-z0-9-]+\.)*sutochno\.ru", host)
+    ):
+        raise ValueError(f"URL must be https:// on sutochno.ru or a subdomain: {url!r}")
+    return raw
 
 
 def parse_price(price_text):
@@ -282,7 +304,7 @@ def search(args):
     from patchright.sync_api import sync_playwright
 
     if args.url:
-        url = args.url
+        url = validate_sutochno_url(args.url)
     else:
         url = build_city_url(args.city)
 
@@ -366,10 +388,16 @@ def main():
     ap.add_argument("--json", action="store_true", help="Emit JSON to stdout")
     args = ap.parse_args()
 
-    # --city must be a usable subdomain; validate early for a clean exit 2.
+    # --city and --url must target sutochno.ru; validate early for a clean exit 2.
     if args.city is not None:
         try:
             build_city_url(args.city)
+        except ValueError as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            sys.exit(2)
+    elif args.url is not None:
+        try:
+            validate_sutochno_url(args.url)
         except ValueError as e:
             print(f"ERROR: {e}", file=sys.stderr)
             sys.exit(2)

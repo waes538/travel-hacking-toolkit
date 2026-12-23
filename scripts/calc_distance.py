@@ -47,7 +47,7 @@ def load_airports() -> dict:
     data_path = repo_root / "data" / "airport-coordinates.json"
     if not data_path.exists():
         sys.exit(f"FATAL: {data_path} missing. Run from a checkout that includes the data file.")
-    with data_path.open() as f:
+    with data_path.open(encoding="utf-8") as f:
         return json.load(f)["airports"]
 
 

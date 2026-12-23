@@ -199,7 +199,11 @@ function Install-AtlasDeps {
         try {
             # npm.cmd on Windows; `npm` resolves to the shim via PATHEXT
             & npm install --silent 2>$null | Out-Null
-            Write-Host "  Done."
+            if ($LASTEXITCODE -eq 0) {
+                Write-Host "  Done."
+            } else {
+                Write-Host "  npm install failed (exit $LASTEXITCODE). Atlas Obscura will auto-install on first use." -ForegroundColor Yellow
+            }
         } catch {
             Write-Host "  npm install failed. Atlas Obscura will auto-install on first use." -ForegroundColor Yellow
         } finally {
@@ -259,6 +263,10 @@ function Install-OptionalTools {
             -BuildContext 'skills\chase-travel' -LocalTag 'chase-travel'
         Invoke-DockerPull -Image 'ghcr.io/borski/amex-travel:latest' -Label 'Amex Travel' `
             -BuildContext 'skills\amex-travel' -LocalTag 'amex-travel'
+        Invoke-DockerPull -Image 'ghcr.io/borski/sutochno:latest' -Label 'Sutochno' `
+            -BuildContext 'skills\sutochno' -LocalTag 'sutochno'
+        Invoke-DockerPull -Image 'ghcr.io/borski/vrbo:latest' -Label 'VRBO' `
+            -BuildContext 'skills\vrbo' -LocalTag 'vrbo'
     } else {
         Write-Host "  Docker not found. (Install Docker Desktop: https://www.docker.com/products/docker-desktop/ or 'winget install Docker.DockerDesktop')"
         $pythonCmd = Resolve-PythonCommand
@@ -447,7 +455,7 @@ with open(path, "w", encoding="utf-8") as f:
     f.write("\n")
 '@
 
-    $tempScript = [IO.Path]::GetTempFileName() + '.py'
+    $tempScript = Join-Path ([IO.Path]::GetTempPath()) ("tht-marketplace-" + [Guid]::NewGuid().ToString("N") + ".py")
     try {
         Set-Content -LiteralPath $tempScript -Value $pythonScript -Encoding UTF8
         $result = Invoke-Native -FilePath $pythonCmd -Arguments @($tempScript, $marketplacePath)

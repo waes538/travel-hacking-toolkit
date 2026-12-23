@@ -137,11 +137,50 @@ def write_private_json(path, data):
     directory = os.path.dirname(path)
     if directory:
         os.makedirs(directory, mode=0o700, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = os.open(
+        path,
+        os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0),
+        0o600,
+    )
     if hasattr(os, "fchmod"):
         os.fchmod(fd, 0o600)
-    with os.fdopen(fd, "w") as f:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, default=str)
+
+
+def _write_2fa_status(status):
+    """Write 2FA status file with O_NOFOLLOW and owner-only 0600 permissions."""
+    for status_path in ("/tmp/host/chase-2fa-status.txt", "/tmp/chase-2fa-status.txt"):
+        if status_path.startswith("/tmp/host/") and not os.path.isdir("/tmp/host"):
+            continue
+        try:
+            fd = os.open(
+                status_path,
+                os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0),
+                0o600,
+            )
+            if hasattr(os, "fchmod"):
+                os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(status)
+        except OSError:
+            pass
+
+
+def _save_debug_screenshot(page, filename, full_page=False):
+    """Save a debug screenshot inside the owner-only capture dir with 0600 mode."""
+    ss = os.path.join(private_capture_dir(), filename)
+    fd = os.open(
+        ss,
+        os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0),
+        0o600,
+    )
+    if hasattr(os, "fchmod"):
+        os.fchmod(fd, 0o600)
+    os.close(fd)
+    page.screenshot(path=ss, full_page=full_page)
+    os.chmod(ss, 0o600)
+    return ss
 
 
 REDACTED = "[REDACTED]"
@@ -242,12 +281,7 @@ def wait_for_2fa_code(timeout=180):
     host_path = "/tmp/host/chase-2fa-code.txt"
     local_path = "/tmp/chase-2fa-code.txt"
 
-    for status_path in ["/tmp/host/chase-2fa-status.txt", "/tmp/chase-2fa-status.txt"]:
-        try:
-            with open(status_path, "w") as f:
-                f.write("CODE_NEEDED")
-        except OSError:
-            pass
+    _write_2fa_status("CODE_NEEDED")
 
     print("2FA_CODE_NEEDED", flush=True)
     print("2FA REQUIRED: Chase sent an SMS code.", file=sys.stderr)
@@ -256,15 +290,18 @@ def wait_for_2fa_code(timeout=180):
     start = time.time()
     while time.time() - start < timeout:
         for code_file in [host_path, local_path]:
-            if os.path.exists(code_file):
-                with open(code_file) as f:
-                    code = f.read().strip()
-                if code:
-                    try:
-                        os.remove(code_file)
-                    except OSError:
-                        pass
-                    return code
+            try:
+                fd = os.open(code_file, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            except OSError:
+                continue
+            with os.fdopen(fd, "r", encoding="utf-8") as f:
+                code = f.read().strip()
+            if code:
+                try:
+                    os.remove(code_file)
+                except OSError:
+                    pass
+                return code
         time.sleep(2)
     return None
 
@@ -431,7 +468,7 @@ def _handle_sms_2fa(page):
         print("ERROR: No 2FA code provided within timeout.", file=sys.stderr)
         return False
 
-    print(f"Got 2FA code: {code[:2]}****{code[-2:]}", file=sys.stderr)
+    print(f"Got 2FA code: {code[:2]}****", file=sys.stderr)
 
     otp_input = page.query_selector("#otpInput-input")
     if not otp_input:
@@ -503,12 +540,7 @@ def _is_credential_rejection(body_text):
 
 def _emit_bad_credentials(reason):
     """Fail loud on bad credentials so the caller doesn't chase phantom bot-blocks."""
-    for status_path in ["/tmp/host/chase-2fa-status.txt", "/tmp/chase-2fa-status.txt"]:
-        try:
-            with open(status_path, "w") as f:
-                f.write("BAD_CREDENTIALS")
-        except OSError:
-            pass
+    _write_2fa_status("BAD_CREDENTIALS")
     print("CHASE_BAD_CREDENTIALS", flush=True)
     print(f"CREDENTIAL ERROR: {reason}.", file=sys.stderr)
     print(
@@ -1407,13 +1439,8 @@ def search_flights_api(
             )
         else:
             print("No results found.", file=sys.stderr)
-            ss = (
-                "/tmp/host/chase-results-debug.png"
-                if os.path.isdir("/tmp/host")
-                else "/tmp/chase-results-debug.png"
-            )
             try:
-                page.screenshot(path=ss, full_page=True)
+                ss = _save_debug_screenshot(page, "chase-results-debug.png", full_page=True)
                 print(f"Debug screenshot: {ss}", file=sys.stderr)
             except Exception:
                 pass
@@ -1871,176 +1898,6 @@ def _parse_boost_cards(page):
         print(f"  Boost card parse error: {e}", file=sys.stderr)
         return None
 
-        # Debug: show first 3 card texts
-        for i, card in enumerate(cards_data[:3]):
-            print(f"  Card {i + 1}: {card.get('text', '')[:150]!r}", file=sys.stderr)
-
-        # Parse card text into structured data
-        # Format from screenshot: "Aug 11\n08:10 am - 10:20 am\nAir Canada\nSFO-CDG • 17h 10m • 1 stop...\nBusiness Lowest\n$5,416 or\n270,760 pts  was 541,519 pts"
-        flights = []
-        for card in cards_data:
-            text = card.get("text", "")
-            lines = [l.strip() for l in text.split("\n") if l.strip()]
-
-            flight = {"has_boost": True}
-
-            for line in lines:
-                # Cash price
-                cash_match = re.search(r"\$([0-9,]+)", line)
-                if cash_match and "cash_price" not in flight:
-                    flight["cash_price"] = float(cash_match.group(1).replace(",", ""))
-
-                # Boosted points price (the discounted one)
-                pts_match = re.match(r"^([0-9,]+)\s*pts", line)
-                if pts_match:
-                    flight["points_price"] = int(pts_match.group(1).replace(",", ""))
-
-                # Original (was) price
-                was_match = re.search(r"was\s+([0-9,]+)\s*pts", line)
-                if was_match:
-                    flight["base_points"] = int(was_match.group(1).replace(",", ""))
-
-                # Time range
-                time_match = re.match(
-                    r"(\d{1,2}:\d{2}\s*[ap]m)\s*-\s*(\d{1,2}:\d{2}\s*[ap]m)", line
-                )
-                if time_match:
-                    flight["depart_time"] = time_match.group(1)
-                    flight["arrive_time"] = time_match.group(2)
-
-                # Route and stops
-                route_match = re.search(
-                    r"([A-Z]{3})\s*-\s*([A-Z]{3})\s*•\s*(\d+h\s*\d+m)\s*•\s*(.*?)$",
-                    line,
-                )
-                if route_match:
-                    flight["origin"] = route_match.group(1)
-                    flight["destination"] = route_match.group(2)
-                    flight["duration"] = route_match.group(3)
-                    flight["stops_text"] = route_match.group(4).strip()
-
-                # Carrier
-                known_carriers = [
-                    "Air Canada",
-                    "Air France",
-                    "United",
-                    "Delta",
-                    "Lufthansa",
-                    "American",
-                    "British Airways",
-                    "KLM",
-                    "Swiss",
-                    "Condor",
-                    "WestJet",
-                    "Iberia",
-                    "TAP",
-                    "SAS",
-                    "Finnair",
-                    "LOT",
-                ]
-                for carrier in known_carriers:
-                    if carrier.lower() in line.lower():
-                        flight["carrier_name"] = carrier
-                        break
-
-                # Fare class
-                if (
-                    "business" in line.lower()
-                    or "economy" in line.lower()
-                    or "first" in line.lower()
-                ):
-                    flight["brand"] = line
-
-            # Calculate boost savings
-            if flight.get("points_price") and flight.get("base_points"):
-                savings_pct = round(
-                    (1 - flight["points_price"] / flight["base_points"]) * 100, 1
-                )
-                flight["boost_savings_pct"] = savings_pct
-
-            # Calculate CPP
-            if flight.get("cash_price") and flight.get("points_price"):
-                flight["cpp"] = round(
-                    flight["cash_price"] / flight["points_price"] * 100, 2
-                )
-
-            if flight.get("points_price"):
-                flights.append(flight)
-
-        if not flights:
-            return None
-
-        # Convert to standard itinerary format
-        itineraries = []
-        for f in flights:
-            itin = {
-                "journeys": [
-                    {
-                        "segments": [
-                            {
-                                "flight": {
-                                    "marketingCarrier": {
-                                        "code": "",
-                                        "name": f.get("carrier_name", ""),
-                                    },
-                                    "operatingCarrier": {
-                                        "code": "",
-                                        "name": f.get("carrier_name", ""),
-                                    },
-                                    "departure": {
-                                        "airport": {"code": f.get("origin", "")},
-                                        "dateTime": f.get("depart_time", ""),
-                                    },
-                                    "arrival": {
-                                        "airport": {"code": f.get("destination", "")},
-                                        "dateTime": f.get("arrive_time", ""),
-                                    },
-                                    "durationInMinutes": 0,
-                                    "flightNumber": "",
-                                }
-                            }
-                        ],
-                    }
-                ],
-                "fareOptions": [
-                    {
-                        "displayPrice": {
-                            "total": {
-                                "payable": {
-                                    "options": {
-                                        "cashOnly": {"value": f.get("cash_price", 0)},
-                                        "pointsOnly": {
-                                            "value": f.get("points_price", 0),
-                                            "baseValue": f.get("base_points", 0),
-                                        },
-                                        "cashAndPoints": {
-                                            "cash": {"value": 0},
-                                            "points": {"value": 0},
-                                        },
-                                    }
-                                }
-                            }
-                        },
-                        "fareFamily": {
-                            "name": f.get("brand", ""),
-                            "attributes": {},
-                        },
-                        "hasDynamicBurnOffer": True,
-                    }
-                ],
-            }
-            itineraries.append(itin)
-
-        return {
-            "itineraries": itineraries,
-            "resultCount": len(itineraries),
-            "boost_source": "cards",
-        }
-
-    except Exception as e:
-        print(f"  Boost card parse error: {e}", file=sys.stderr)
-        return None
-
 
 def search_with_boost(page, ssid):
     """Toggle Points Boost on the results page and capture boosted pricing.
@@ -2194,13 +2051,8 @@ def search_with_boost(page, ssid):
             return _parse_boost_cards(page)
 
         # Last resort: screenshot for debugging
-        ss = (
-            "/tmp/host/chase-boost-debug.png"
-            if os.path.isdir("/tmp/host")
-            else "/tmp/chase-boost-debug.png"
-        )
         try:
-            page.screenshot(path=ss)
+            ss = _save_debug_screenshot(page, "chase-boost-debug.png")
             print(
                 f"  Boost on page but can't interact. Screenshot: {ss}", file=sys.stderr
             )
@@ -2529,13 +2381,8 @@ def search_hotels_api(
     if not captured_hotel_responses:
         page.remove_listener("response", on_hotel_response)
         print("No hotel results captured.", file=sys.stderr)
-        ss = (
-            "/tmp/host/chase-hotels-debug.png"
-            if os.path.isdir("/tmp/host")
-            else "/tmp/chase-hotels-debug.png"
-        )
         try:
-            page.screenshot(path=ss, full_page=True)
+            ss = _save_debug_screenshot(page, "chase-hotels-debug.png", full_page=True)
             print(f"Debug screenshot: {ss}", file=sys.stderr)
         except Exception:
             pass

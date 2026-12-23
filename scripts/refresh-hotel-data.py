@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import urllib.request
@@ -58,6 +59,7 @@ CHASE_EDIT_FILE = "chase-edit-properties.json"
 # count already on disk. A renamed My Maps layer or an empty KML looks like a
 # collapse, not a real change; real churn is a few percent a week.
 MIN_RATIO_OF_EXISTING = 0.5
+MAX_KML_BYTES = 50 * 1024 * 1024
 
 EXIT_GUARD_REFUSED = 6
 
@@ -65,7 +67,10 @@ EXIT_GUARD_REFUSED = 6
 def fetch(url: str) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": "travel-hacking-toolkit/refresh-hotel-data"})
     with urllib.request.urlopen(req, timeout=60) as resp:
-        return resp.read()
+        data = resp.read(MAX_KML_BYTES + 1)
+    if len(data) > MAX_KML_BYTES:
+        raise ValueError(f"KML response from {url} exceeds {MAX_KML_BYTES} bytes")
+    return data
 
 
 def parse_placemark(pm: ET.Element) -> dict[str, Any] | None:
@@ -155,6 +160,8 @@ def snake_case(name: str) -> str:
 
 def parse_kml(xml_bytes: bytes) -> dict[str, list[dict[str, Any]]]:
     """Return a mapping of folder-name -> list of hotel records."""
+    if re.search(rb"<!\s*(?:DOCTYPE|ENTITY)\b", xml_bytes.replace(b"\x00", b""), re.IGNORECASE):
+        raise ValueError("Refusing to parse KML containing DOCTYPE or ENTITY declarations")
     root = ET.fromstring(xml_bytes)
     folders: dict[str, list[dict[str, Any]]] = {}
 
@@ -276,7 +283,7 @@ def build_chase_edit(folders: dict[str, list[dict[str, Any]]]) -> dict[str, dict
 def existing_count(path: Path) -> int | None:
     """Count properties in the file on disk, or None if it is missing or unreadable."""
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     properties = data.get("properties") if isinstance(data, dict) else None
@@ -335,8 +342,22 @@ def refresh(
         print("(dry-run, no files written)")
         return 0
 
-    for filename, payload in payloads.items():
-        (data_dir / filename).write_text(json.dumps(payload, indent=2) + "\n")
+    staged: list[tuple[Path, Path]] = []
+    try:
+        for filename, payload in payloads.items():
+            dest = data_dir / filename
+            tmp = dest.with_name(dest.name + ".tmp")
+            tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+            staged.append((tmp, dest))
+        for tmp, dest in staged:
+            os.replace(tmp, dest)
+    except Exception:
+        for tmp, _ in staged:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise
     print(f"Wrote: {', '.join(f'data/{name}' for name in payloads)}")
     return 0
 

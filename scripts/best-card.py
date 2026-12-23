@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import math
 import os
 import re
 import sys
@@ -518,8 +519,8 @@ def parse_spent(values: list[str]) -> dict:
             dollars = float(num.replace(",", "").replace("$", ""))
         except ValueError:
             raise DataError(f"--spent-ytd needs dollars, got '{raw}'")
-        if dollars < 0:
-            raise DataError(f"--spent-ytd can't be negative, got '{raw}'")
+        if not math.isfinite(dollars) or dollars < 0:
+            raise DataError(f"--spent-ytd needs a finite non-negative amount, got '{raw}'")
         out[key] = dollars
     return out
 
