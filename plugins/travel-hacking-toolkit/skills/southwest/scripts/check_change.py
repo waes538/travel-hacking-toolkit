@@ -37,7 +37,7 @@ from search_fares import split_flight_blocks
 
 HOMEPAGE = "https://www.southwest.com"
 TRIPS_URL = "https://www.southwest.com/myaccount/trips"
-DEBUG_DIR = Path("/tmp/sw_change_debug")
+DEBUG_DIR = Path.home() / ".cache" / "southwest"
 
 # SW's My Account widgets render this when their backend call fails. It means
 # "we could not load your trips", NOT "you have no trips". Treating it as an
@@ -88,10 +88,23 @@ def screenshot(page, name, debug=False):
     """Save a screenshot if debug mode is on."""
     if not debug:
         return
-    DEBUG_DIR.mkdir(parents=True, exist_ok=True)
+    DEBUG_DIR.mkdir(parents=True, mode=0o700, exist_ok=True)
+    try:
+        os.chmod(DEBUG_DIR, 0o700)
+    except OSError:
+        pass
     path = DEBUG_DIR / f"{name}.png"
     try:
+        fd = os.open(
+            str(path),
+            os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0),
+            0o600,
+        )
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o600)
+        os.close(fd)
         page.screenshot(path=str(path), full_page=True)
+        os.chmod(path, 0o600)
         log(f"Screenshot: {path}")
     except Exception as e:
         log(f"Screenshot failed ({name}): {e}")

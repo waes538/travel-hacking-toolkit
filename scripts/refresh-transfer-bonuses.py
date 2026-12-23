@@ -23,7 +23,9 @@ Network requirement: outbound HTTPS to frequentmiler.com and awardwallet.com.
 """
 
 import argparse
+from html import unescape
 import json
+import os
 import re
 import sys
 import urllib.request
@@ -110,7 +112,7 @@ def parse_fm_bonuses(html):
             continue
 
         url = link_match.group(1)
-        link_text = link_match.group(2).strip()
+        link_text = unescape(link_match.group(2)).strip()
 
         # Bonus title format: "{N}% transfer bonus from {FROM} to {TO}"
         # or "Up to {N}% transfer bonus from {FROM} to {TO}"
@@ -160,7 +162,7 @@ def parse_us_date(d):
     """Convert MM/DD/YY to ISO YYYY-MM-DD. Assumes 20YY for two-digit year."""
     m, d_, y = d.split("/")
     yyyy = 2000 + int(y)
-    return f"{yyyy}-{int(m):02d}-{int(d_):02d}"
+    return date(yyyy, int(m), int(d_)).isoformat()
 
 
 def normalize_program(display_name):
@@ -263,7 +265,7 @@ def main():
         print(f"FATAL: {DATA_FILE} does not exist", file=sys.stderr)
         sys.exit(2)
 
-    existing = json.loads(DATA_FILE.read_text())
+    existing = json.loads(DATA_FILE.read_text(encoding="utf-8"))
     log(f"loaded existing data with {len(existing.get('active_bonuses', []))} active bonuses")
 
     log(f"fetching {FM_URL}")
@@ -336,26 +338,22 @@ def main():
         if aw_html:
             aw_lower = aw_html.lower()
             pct_phrase = f"{raw['bonus_pct']}% transfer bonus"
+            from_tokens = _key_tokens(raw["from_display"])
             to_tokens = _key_tokens(raw["to_display"])
             verified = False
-            # Strategy 1: look for an AwardWallet bonus-post URL near the
-            # bonus phrase that contains any destination token.
+            # Strategy 1: look for an AwardWallet bonus-post URL whose actual
+            # occurrence is near the bonus phrase and mentions a destination token.
             url_re = re.compile(
-                r'href="(https?://awardwallet\.com/[^"]*?transfer-bonus[^"]*)"'
+                r'href=["\'](https?://awardwallet\.com/[^"\']*?transfer-bonus[^"\']*)["\']',
+                re.I,
             )
-            bonus_urls = [m.group(1).lower() for m in url_re.finditer(aw_html)]
-            for u in bonus_urls:
+            for m in url_re.finditer(aw_html):
+                u = m.group(1).lower()
                 if any(t in u for t in to_tokens):
-                    # Confirm the bonus pct appears in a 600-char window
-                    # surrounding this URL on the AW page.
-                    href_idx = aw_html.lower().find(u)
-                    if href_idx >= 0:
-                        win = aw_html.lower()[
-                            max(0, href_idx - 600) : href_idx + 600
-                        ]
-                        if pct_phrase in win:
-                            verified = True
-                            break
+                    win = aw_lower[max(0, m.start() - 600) : m.end() + 600]
+                    if pct_phrase in win and any(ft in win or ft in u for ft in from_tokens):
+                        verified = True
+                        break
             if verified:
                 confidence = "VERIFIED"
                 sources.append(AW_URL)
@@ -388,18 +386,20 @@ def main():
         log(f"OK {bonus_id} ({confidence})")
 
     # Move expired-from-active to expired_recently. Dedupe by fingerprint
-    # (token-overlap on from_display + to_display + bonus_pct + end_date) NOT
+    # (normalized slug or filtered key tokens + bonus_pct + end_date) NOT
     # by id, because id normalization can change between runs (e.g., older runs
     # produced "chase_ur_to_ihg_70pct" and newer ones "chase_ur_to_ihg_one_rewards_70pct"
     # for the same real-world bonus). ID-only matching causes the same bonus to
     # appear in both active AND expired sections with different ids.
+    def _program_tokens(display_name):
+        slug = normalize_program(display_name or "")
+        if slug:
+            return frozenset([slug])
+        return frozenset(_key_tokens(display_name or ""))
+
     def _fingerprint(b):
-        from_tokens = frozenset(
-            (b.get("from_display", "") or "").lower().replace("-", "").split()
-        )
-        to_tokens = frozenset(
-            (b.get("to_display", "") or "").lower().replace("-", "").split()
-        )
+        from_tokens = _program_tokens(b.get("from_display", ""))
+        to_tokens = _program_tokens(b.get("to_display", ""))
         return (from_tokens, to_tokens, b.get("bonus_pct"), b.get("end_date_inclusive"))
 
     def _fingerprints_match(fp_a, fp_b):
@@ -407,7 +407,6 @@ def main():
         b_from, b_to, b_pct, b_end = fp_b
         if a_pct != b_pct or a_end != b_end:
             return False
-        # Require at least one token in common in both from and to.
         return bool(a_from & b_from) and bool(a_to & b_to)
 
     cutoff = (date.today() - timedelta(days=30)).isoformat()
@@ -478,7 +477,7 @@ def main():
     new_text = json.dumps(out, indent=2, ensure_ascii=False) + "\n"
 
     if args.dry_run:
-        old_text = DATA_FILE.read_text()
+        old_text = DATA_FILE.read_text(encoding="utf-8")
         if old_text == new_text:
             print("No changes.")
         else:
@@ -487,7 +486,9 @@ def main():
             print(f"  expired_recently: {len(existing.get('expired_recently', []))} -> {len(new_expired)}")
         return
 
-    DATA_FILE.write_text(new_text)
+    tmp = DATA_FILE.with_name(DATA_FILE.name + ".tmp")
+    tmp.write_text(new_text, encoding="utf-8")
+    os.replace(tmp, DATA_FILE)
     print(f"Updated {DATA_FILE}")
     print(f"  active_bonuses: {len(new_active)}")
     print(f"  expired_recently: {len(new_expired)}")

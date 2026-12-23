@@ -142,9 +142,12 @@ def check_leg(page, leg, label):
 
         # Validate: results URL must contain THIS leg's origin/dest, otherwise
         # we got a stale render. Discard.
+        from urllib.parse import parse_qs, urlsplit
+
         url = page.url
-        url_origin_ok = leg["origin"] in url
-        url_dest_ok = leg["dest"] in url
+        qs = parse_qs(urlsplit(url).query)
+        url_origin_ok = qs.get("originationAirportCode", [""])[0].upper() == leg["origin"].upper()
+        url_dest_ok = qs.get("destinationAirportCode", [""])[0].upper() == leg["dest"].upper()
         if flights and url_origin_ok and url_dest_ok:
             break
         if flights and not (url_origin_ok and url_dest_ok):
@@ -362,7 +365,7 @@ if __name__ == "__main__":
     if args.config == "-":
         config = json.load(sys.stdin)
     else:
-        with open(args.config) as f:
+        with open(args.config, encoding="utf-8") as f:
             config = json.load(f)
 
     if not isinstance(config, list):

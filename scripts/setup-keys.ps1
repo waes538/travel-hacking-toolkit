@@ -167,10 +167,10 @@ if ($confirm -match '^[Nn]') {
 }
 
 # Backup if profile has content
-if ((Get-Item $PROFILE).Length -gt 0) {
+if ((Get-Item -LiteralPath $PROFILE).Length -gt 0) {
     $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $backup = "$PROFILE.bak.$timestamp"
-    Copy-Item $PROFILE $backup
+    Copy-Item -LiteralPath $PROFILE -Destination $backup
     Write-Host "Backup: $backup"
 }
 
@@ -179,7 +179,7 @@ $header = @(
     ''
     "# Added by travel-hacker setup-keys.ps1 on $(Get-Date)"
 )
-$header + $NewLines | Add-Content $PROFILE
+$header + $NewLines | Add-Content -LiteralPath $PROFILE
 
 Write-Host "Wrote $KeysAdded exports to $PROFILE."
 Write-Host ""

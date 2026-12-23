@@ -98,8 +98,8 @@ prompt_key() {
         local current_value="${!key}"
         # Apply the same validation as paste-input: single-quote and min_len
         case "$current_value" in
-          *\'*)
-            echo "[rejected] $key value contains a single quote. Skipped."
+          *\'*|*$'\n'*|*$'\r'*)
+            echo "[rejected] $key value contains a single quote or newline. Skipped."
             KEYS_SKIPPED=$((KEYS_SKIPPED + 1))
             return
             ;;
@@ -140,10 +140,10 @@ prompt_key() {
     return
   fi
 
-  # Reject single quotes (would break our single-quoted export)
+  # Reject single quotes and newlines (would break or inject into our export)
   case "$value" in
-    *\'*)
-      echo "[rejected] $key contains a single quote, which would break the export. Skipped."
+    *\'*|*$'\n'*|*$'\r'*)
+      echo "[rejected] $key contains a single quote or newline, which would break the export. Skipped."
       KEYS_SKIPPED=$((KEYS_SKIPPED + 1))
       return
       ;;

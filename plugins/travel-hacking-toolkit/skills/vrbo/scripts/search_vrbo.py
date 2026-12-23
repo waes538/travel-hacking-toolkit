@@ -41,11 +41,12 @@ import argparse
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import time
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 
 SEARCH_URL = "https://www.vrbo.com/search"
@@ -96,8 +97,7 @@ def build_search_url(dest, checkin, checkout, adults, children, pets):
         params.append(("children", str(children)))
     if pets:
         params.append(("petIncluded", "true"))
-    query = "&".join(f"{k}={quote(str(v))}" for k, v in params)
-    return f"{SEARCH_URL}?{query}"
+    return f"{SEARCH_URL}?{urlencode(params, quote_via=quote)}"
 
 
 def text_has_block_marker(text):
@@ -199,8 +199,10 @@ EXTRACT_JS = r"""
       // objects rather than guessing the exact tree shape, which VRBO changes.
       const flat = typeof blob === 'string' ? JSON.parse(blob) : blob;
       const found = [];
+      const seenObjs = new WeakSet();
       const walk = (node) => {
-        if (!node || typeof node !== 'object') return;
+        if (!node || typeof node !== 'object' || seenObjs.has(node)) return;
+        seenObjs.add(node);
         const id = node.propertyId || node.listingId || node.id;
         const name = node.headline || node.unitName || node.name || node.title;
         const priceObj = node.price || node.priceSummary || node.lead || node.displayPrice;
@@ -286,6 +288,7 @@ EXTRACT_JS = r"""
 
 
 def search(args):
+    is_temp_profile = in_docker()
     profile_dir = get_profile_dir()
     os.makedirs(profile_dir, exist_ok=True)
 
@@ -295,87 +298,97 @@ def search(args):
         args.dest, args.checkin, args.checkout, args.adults, args.children, args.pets
     )
 
-    with sync_playwright() as p:
-        try:
-            ctx = p.chromium.launch_persistent_context(
-                user_data_dir=profile_dir,
-                channel="chrome" if not in_docker() else None,
-                headless=False,  # Akamai detects headless — must run headed (Xvfb in Docker)
-                viewport={"width": 1400, "height": 900},
-                locale="en-CA",
-                args=["--disable-blink-features=AutomationControlled"],
-            )
-        except Exception:
-            ctx = p.chromium.launch_persistent_context(
-                user_data_dir=profile_dir,
-                headless=False,
-                viewport={"width": 1400, "height": 900},
-                locale="en-CA",
-                args=["--disable-blink-features=AutomationControlled"],
-            )
-
-        page = ctx.pages[0] if ctx.pages else ctx.new_page()
-
-        # Warm the Akamai cookie on the homepage first, then hit the SERP.
-        # Retry the pair a few times — the first sensor round often 429s, then
-        # clears once _abck is minted.
-        blocked = True
-        for attempt in range(1, args.retries + 1):
+    try:
+        with sync_playwright() as p:
+            ctx = None
             try:
-                page.goto(HOME_URL, wait_until="domcontentloaded", timeout=45000)
-                time.sleep(2.5)
-                if is_blocked(page):
-                    print(f"[attempt {attempt}] homepage 429, retrying…", file=sys.stderr)
-                    time.sleep(4 * attempt)
-                    continue
-                page.goto(url, wait_until="domcontentloaded", timeout=60000)
-                # Wait for either listing cards or the block page.
                 try:
-                    page.wait_for_selector(
-                        '[data-stid="lodging-card-responsive"], [data-stid="property-listing-results"]',
-                        timeout=20000,
+                    ctx = p.chromium.launch_persistent_context(
+                        user_data_dir=profile_dir,
+                        channel="chrome" if not is_temp_profile else None,
+                        headless=False,  # Akamai detects headless — must run headed (Xvfb in Docker)
+                        viewport={"width": 1400, "height": 900},
+                        locale="en-CA",
+                        args=["--disable-blink-features=AutomationControlled"],
                     )
                 except Exception:
-                    pass
-                time.sleep(2.0)
-                if is_blocked(page):
-                    print(f"[attempt {attempt}] SERP challenge/429, retrying…", file=sys.stderr)
-                    time.sleep(4 * attempt)
-                    continue
-                # Cards lazy-load — scroll to trigger render, then poll a few times.
-                cards_present = False
-                for _ in range(4):
-                    n = page.evaluate(
-                        "() => document.querySelectorAll('[data-stid=\"lodging-card-responsive\"]').length"
+                    ctx = p.chromium.launch_persistent_context(
+                        user_data_dir=profile_dir,
+                        headless=False,
+                        viewport={"width": 1400, "height": 900},
+                        locale="en-CA",
+                        args=["--disable-blink-features=AutomationControlled"],
                     )
-                    if n:
-                        cards_present = True
+
+                page = ctx.pages[0] if ctx.pages else ctx.new_page()
+
+                # Warm the Akamai cookie on the homepage first, then hit the SERP.
+                # Retry the pair a few times — the first sensor round often 429s, then
+                # clears once _abck is minted.
+                blocked = True
+                for attempt in range(1, args.retries + 1):
+                    try:
+                        page.goto(HOME_URL, wait_until="domcontentloaded", timeout=45000)
+                        time.sleep(2.5)
+                        if is_blocked(page):
+                            print(f"[attempt {attempt}] homepage 429, retrying…", file=sys.stderr)
+                            time.sleep(4 * attempt)
+                            continue
+                        page.goto(url, wait_until="domcontentloaded", timeout=60000)
+                        # Wait for either listing cards or the block page.
+                        try:
+                            page.wait_for_selector(
+                                '[data-stid="lodging-card-responsive"], [data-stid="property-listing-results"]',
+                                timeout=20000,
+                            )
+                        except Exception:
+                            pass
+                        time.sleep(2.0)
+                        if is_blocked(page):
+                            print(f"[attempt {attempt}] SERP challenge/429, retrying…", file=sys.stderr)
+                            time.sleep(4 * attempt)
+                            continue
+                        # Cards lazy-load — scroll to trigger render, then poll a few times.
+                        cards_present = False
+                        for _ in range(4):
+                            n = page.evaluate(
+                                "() => document.querySelectorAll('[data-stid=\"lodging-card-responsive\"]').length"
+                            )
+                            if n:
+                                cards_present = True
+                                break
+                            page.mouse.wheel(0, 4000)
+                            time.sleep(1.5)
+                        if not cards_present:
+                            print(f"[attempt {attempt}] no cards rendered (soft challenge?), retrying…", file=sys.stderr)
+                            time.sleep(4 * attempt)
+                            continue
+                        blocked = False
                         break
-                    page.mouse.wheel(0, 4000)
-                    time.sleep(1.5)
-                if not cards_present:
-                    print(f"[attempt {attempt}] no cards rendered (soft challenge?), retrying…", file=sys.stderr)
-                    time.sleep(4 * attempt)
-                    continue
-                blocked = False
-                break
-            except Exception as e:
-                print(f"[attempt {attempt}] navigation error: {e}", file=sys.stderr)
-                time.sleep(3 * attempt)
+                    except Exception as e:
+                        print(f"[attempt {attempt}] navigation error: {e}", file=sys.stderr)
+                        time.sleep(3 * attempt)
 
-        if blocked:
-            ctx.close()
-            print(
-                "ERROR: VRBO blocked by Akamai after retries. Run headed on a "
-                "residential connection, or retry later — the bot wall is "
-                "IP-rate-limited. (Datacenter / CI IPs are frequently blocked.)",
-                file=sys.stderr,
-            )
-            sys.exit(1)
+                if blocked:
+                    print(
+                        "ERROR: VRBO blocked by Akamai after retries. Run headed on a "
+                        "residential connection, or retry later — the bot wall is "
+                        "IP-rate-limited. (Datacenter / CI IPs are frequently blocked.)",
+                        file=sys.stderr,
+                    )
+                    sys.exit(1)
 
-        data = page.evaluate(EXTRACT_JS)
-        final_url = page.url
-        ctx.close()
+                data = page.evaluate(EXTRACT_JS)
+                final_url = page.url
+            finally:
+                if ctx is not None:
+                    try:
+                        ctx.close()
+                    except Exception:
+                        pass
+    finally:
+        if is_temp_profile:
+            shutil.rmtree(profile_dir, ignore_errors=True)
 
     # Filter skeletons, parse prices, apply client-side filters (pure helper).
     listings = enrich_listings(

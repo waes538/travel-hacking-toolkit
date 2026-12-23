@@ -66,7 +66,7 @@ def sync_skill(name, target_meta):
         print(f"SKIP missing: {name}")
         return False
 
-    text = skill_md.read_text()
+    text = skill_md.read_text(encoding="utf-8")
     fm_lines, rest = parse_frontmatter_block(text)
     if fm_lines is None:
         print(f"SKIP no frontmatter: {name}")
@@ -143,7 +143,7 @@ def sync_skill(name, target_meta):
 
     new_text = "---\n" + "\n".join(new_lines).rstrip("\n") + "\n---\n" + rest
     if new_text != text:
-        skill_md.write_text(new_text)
+        skill_md.write_text(new_text, encoding="utf-8")
         return True
     return False
 
@@ -153,7 +153,7 @@ def main():
         sys.exit(1)
 
     changed = 0
-    with TSV.open() as f:
+    with TSV.open(encoding="utf-8") as f:
         reader = csv.DictReader(f, delimiter="\t")
         for row in reader:
             try:

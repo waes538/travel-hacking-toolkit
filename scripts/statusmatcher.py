@@ -84,8 +84,19 @@ def fetch(path, use_cache=True):
         raise FetchError(f"{url} failed: {e}") from e
     finally:
         _last_request = time.time()
-    os.makedirs(CACHE_DIR, exist_ok=True)
-    with open(cache_path, "w", encoding="utf-8") as f:
+    os.makedirs(CACHE_DIR, mode=0o700, exist_ok=True)
+    try:
+        os.chmod(CACHE_DIR, 0o700)
+    except OSError:
+        pass
+    fd = os.open(
+        cache_path,
+        os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0),
+        0o600,
+    )
+    if hasattr(os, "fchmod"):
+        os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(body)
     return body
 
@@ -271,7 +282,7 @@ def resolve(name, slugs):
         if n == key or n == p["slug"].lower() or n == p["name"].lower() or n in p["aliases"]:
             return key, p
     for key, p in slugs.items():
-        if any(n in a or a in n for a in p["aliases"] if len(a) > 3):
+        if len(n) > 3 and any(n in a or a in n for a in p["aliases"] if len(a) > 3):
             return key, p
     return None, None
 
@@ -339,7 +350,7 @@ def print_table(results, out=None):
         for g in r["by_counterpart"]:
             ex = g["reports"][0]
             tiers = f" {ex['from_tier']} → {ex['to_tier']}." if ex.get("from_tier") else ""
-            snip = (tiers + " " + ex["snippet"]).strip().replace("|", "/")[:110]
+            snip = re.sub(r"[\r\n]+", " ", (tiers + " " + ex["snippet"]).strip()).replace("|", "/")[:110]
             print(f"| {g['program']} | {g['Match']} | {g['Challenge']} | {g['Deny']} | {g['latest']} | [{ex['outcome']}]({ex['url']}) {snip} |", file=out)
         print(file=out)
 
@@ -363,6 +374,7 @@ def main(argv=None, fetcher=None, today=None):
     args = ap.parse_args(argv)
     args.pages = max(1, min(args.pages, MAX_PAGES))
     args.details = max(0, min(args.details, MAX_DETAILS))
+    args.months = max(0, args.months)
 
     slugs = load_slugs()
     if args.list:
