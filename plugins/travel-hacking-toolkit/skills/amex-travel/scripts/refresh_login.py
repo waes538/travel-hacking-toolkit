@@ -53,7 +53,8 @@ def main():
 
     profile_dir = get_profile_dir()
     cookie_path = get_cookie_path()
-    os.makedirs(profile_dir, exist_ok=True)
+    os.makedirs(profile_dir, mode=0o700, exist_ok=True)
+    os.chmod(profile_dir, 0o700)
 
     from patchright.sync_api import sync_playwright
 

@@ -80,11 +80,23 @@ def wait_for_code(code_file, timeout=120):
     log(f"2FA REQUIRED. Write 6-digit code to: {code_file}")
     log(f"Waiting up to {timeout}s for code...")
 
+    import stat as _stat
+
     start = time.time()
     while time.time() - start < timeout:
         try:
-            fd = os.open(code_file, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+            fd = os.open(code_file, flags)
         except OSError:
+            time.sleep(2)
+            continue
+        try:
+            if not _stat.S_ISREG(os.fstat(fd).st_mode):
+                os.close(fd)
+                time.sleep(2)
+                continue
+        except OSError:
+            os.close(fd)
             time.sleep(2)
             continue
         with os.fdopen(fd, "r", encoding="utf-8") as f:
@@ -513,13 +525,13 @@ def main():
                     if not code:
                         result["status"] = "2fa_required"
                         result["error"] = "2FA code not provided"
-                        _output(result, args.json_output)
+                        _output(result, args.json_output, code_file=args.code_file)
                         return
 
                     # Enter the code
                     if not enter_2fa_code(page, code):
                         result["error"] = "Failed to enter 2FA code"
-                        _output(result, args.json_output)
+                        _output(result, args.json_output, code_file=args.code_file)
                         return
 
                     # Wait for 2FA to complete

@@ -245,24 +245,32 @@ def build_chase_edit(folders: dict[str, list[dict[str, Any]]]) -> dict[str, dict
     today = date.today().isoformat()
 
     all_records: list[dict[str, Any]] = []
-    budget_set: set[str] = set()
+    def _prop_key(rec: dict[str, Any]) -> tuple[str, Any, Any]:
+        return (
+            rec["name"],
+            rec.get("lat") if rec.get("lat") is not None else rec.get("city", ""),
+            rec.get("lng") if rec.get("lng") is not None else rec.get("country", ""),
+        )
+
+    budget_set: set[tuple[str, Any, Any]] = set()
     for folder_name, records in folders.items():
         if "cheaper" in folder_name.lower() or "budget" in folder_name.lower():
             for r in records:
-                budget_set.add(r["name"])
+                budget_set.add(_prop_key(r))
         all_records.extend(records)
 
-    # Deduplicate by name and merge budget tag in.
-    deduped: dict[str, dict[str, Any]] = {}
+    # Deduplicate by (name, coords/location) and merge budget tag in.
+    deduped: dict[tuple[str, Any, Any], dict[str, Any]] = {}
     for r in all_records:
-        existing = deduped.get(r["name"])
+        key = _prop_key(r)
+        existing = deduped.get(key)
         if existing:
             for k, v in r.items():
                 existing.setdefault(k, v)
         else:
-            deduped[r["name"]] = dict(r)
-        if r["name"] in budget_set:
-            deduped[r["name"]]["budget_friendly"] = True
+            deduped[key] = dict(r)
+        if key in budget_set:
+            deduped[key]["budget_friendly"] = True
 
     final = list(deduped.values())
     payload = {

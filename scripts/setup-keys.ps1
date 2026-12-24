@@ -49,8 +49,8 @@ function Prompt-Key($key, $desc, $url, $minLen = 10) {
         Write-Host "$key is already in your current environment but not yet in `$PROFILE."
         $persist = Read-Host "  Persist the current value to `$PROFILE`? [y/N]"
         if ($persist -match '^[Yy]') {
-            if ($current -match "'") {
-                Write-Host "[rejected] $key value contains a single quote. Skipped."
+            if ($current -match "'" -or $current -match '[\r\n]') {
+                Write-Host "[rejected] $key value contains a single quote or newline. Skipped."
                 $script:KeysSkipped++
                 return
             }
@@ -86,8 +86,8 @@ function Prompt-Key($key, $desc, $url, $minLen = 10) {
         return
     }
 
-    if ($value -match "'") {
-        Write-Host "[rejected] $key contains a single quote, which would break the export. Skipped."
+    if ($value -match "'" -or $value -match '[\r\n]') {
+        Write-Host "[rejected] $key contains a single quote or newline, which would break the export. Skipped."
         $script:KeysSkipped++
         return
     }

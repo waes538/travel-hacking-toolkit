@@ -325,7 +325,6 @@ def search(args):
             try:
                 page.goto(url, wait_until="domcontentloaded", timeout=60000)
             except Exception as e:
-                browser.close()
                 print(f"ERROR: navigation to {url} failed: {e}", file=sys.stderr)
                 sys.exit(1)
 

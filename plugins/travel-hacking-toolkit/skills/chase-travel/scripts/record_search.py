@@ -37,7 +37,8 @@ from search_flights import (  # noqa: F401  (REDACTED and helpers re-exported)
 def main():
     profile_dir = get_profile_dir()
     cookie_path = get_cookie_path()
-    os.makedirs(profile_dir, exist_ok=True)
+    os.makedirs(profile_dir, mode=0o700, exist_ok=True)
+    os.chmod(profile_dir, 0o700)
     capture_dir = private_capture_dir()
     capture_path = os.path.join(capture_dir, "chase-network-capture.json")
     screenshot_path = os.path.join(capture_dir, "chase-recorded-results.png")
@@ -211,11 +212,20 @@ def main():
         )
         print("Or wait 180s for auto-save.\n", file=sys.stderr)
 
+        import stat as _stat
+        _done_path = "/tmp/chase-record-done.txt"
         # Save captures every 10s in case of crash
         for tick in range(36):  # 36 * 5s = 180s
-            if os.path.exists("/tmp/chase-record-done.txt"):
+            try:
+                _st = os.lstat(_done_path)
+            except OSError:
+                _st = None
+            if _st is not None and _stat.S_ISREG(_st.st_mode) and _st.st_uid == os.getuid():
                 print("Done signal received!", file=sys.stderr)
-                os.remove("/tmp/chase-record-done.txt")
+                try:
+                    os.remove(_done_path)
+                except OSError:
+                    pass
                 break
             # Save interim capture
             if captured_requests or captured_responses:

@@ -176,12 +176,22 @@ def wait_for_2fa_code(timeout=120):
         file=sys.stderr,
     )
 
+    import stat as _stat
+
     start = time.time()
     while time.time() - start < timeout:
         for code_file in code_files:
             try:
-                fd = os.open(code_file, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+                flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+                fd = os.open(code_file, flags)
             except OSError:
+                continue
+            try:
+                if not _stat.S_ISREG(os.fstat(fd).st_mode):
+                    os.close(fd)
+                    continue
+            except OSError:
+                os.close(fd)
                 continue
             with os.fdopen(fd, "r", encoding="utf-8") as f:
                 code = f.read().strip()
@@ -2551,7 +2561,8 @@ def main():
     else:
         profile_dir = get_profile_dir()
 
-    os.makedirs(profile_dir, exist_ok=True)
+    os.makedirs(profile_dir, mode=0o700, exist_ok=True)
+    os.chmod(profile_dir, 0o700)
 
     from patchright.sync_api import sync_playwright
 
@@ -2692,9 +2703,18 @@ def main():
                 "\nREADY. Do your search. Create /tmp/amex-record-done.txt when done.",
                 file=sys.stderr,
             )
+            import stat as _stat
+            _done_path = "/tmp/amex-record-done.txt"
             for _ in range(120):
-                if os.path.exists("/tmp/amex-record-done.txt"):
-                    os.remove("/tmp/amex-record-done.txt")
+                try:
+                    _st = os.lstat(_done_path)
+                except OSError:
+                    _st = None
+                if _st is not None and _stat.S_ISREG(_st.st_mode) and _st.st_uid == os.getuid():
+                    try:
+                        os.remove(_done_path)
+                    except OSError:
+                        pass
                     break
                 page.wait_for_timeout(5000)
                 _save_amex_capture(captured)

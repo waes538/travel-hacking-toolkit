@@ -58,8 +58,12 @@ def fetch(url, timeout=20):
             "Upgrade-Insecure-Requests": "1",
         },
     )
+    max_bytes = 10 * 1024 * 1024
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read().decode("utf-8", errors="replace")
+        raw = resp.read(max_bytes + 1)
+        if len(raw) > max_bytes:
+            raise ValueError(f"Response exceeds {max_bytes} bytes limit")
+        return raw.decode("utf-8", errors="replace")
 
 
 def parse_fm_bonuses(html):
