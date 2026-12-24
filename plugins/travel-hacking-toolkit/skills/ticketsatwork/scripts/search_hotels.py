@@ -321,9 +321,11 @@ def main():
     seen = set()
     deduped = []
     for l in listings:
-        if l.get("id") in seen:
-            continue
-        seen.add(l.get("id"))
+        lid = l.get("id")
+        if lid is not None:
+            if lid in seen:
+                continue
+            seen.add(lid)
         deduped.append(l)
 
     output = {

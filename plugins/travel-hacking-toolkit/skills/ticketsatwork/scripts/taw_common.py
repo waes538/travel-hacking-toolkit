@@ -50,6 +50,7 @@ def shot(page, name, debug=False):
     _prepare_debug_dir()
     path = DEBUG_DIR / f"{name}.png"
     try:
+        data = page.screenshot(full_page=True)
         fd = _os.open(
             str(path),
             _os.O_WRONLY | _os.O_CREAT | _os.O_TRUNC | getattr(_os, "O_NOFOLLOW", 0),
@@ -57,9 +58,8 @@ def shot(page, name, debug=False):
         )
         if hasattr(_os, "fchmod"):
             _os.fchmod(fd, 0o600)
-        _os.close(fd)
-        page.screenshot(path=str(path), full_page=True)
-        _os.chmod(path, 0o600)
+        with _os.fdopen(fd, "wb") as f:
+            f.write(data)
         log(f"shot: {path}")
     except Exception as e:
         log(f"shot {name} failed: {e}")

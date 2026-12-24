@@ -76,8 +76,12 @@ def fetch(path, use_cache=True):
         time.sleep(wait)
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html"})
     try:
+        max_bytes = 10 * 1024 * 1024
         with urllib.request.urlopen(req, timeout=30) as r:
-            body = r.read().decode("utf-8", errors="replace")
+            raw = r.read(max_bytes + 1)
+            if len(raw) > max_bytes:
+                raise FetchError(f"{url} exceeded {max_bytes} bytes limit")
+            body = raw.decode("utf-8", errors="replace")
     except urllib.error.HTTPError as e:
         raise FetchError(f"{url} returned HTTP {e.code}") from e
     except (urllib.error.URLError, TimeoutError) as e:
